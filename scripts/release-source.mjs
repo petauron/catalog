@@ -228,6 +228,7 @@ async function verifyGlivelaRelease(request, rule, work, { release, run, api, pa
   const artifacts = [];
   const stagedFiles = [];
   let ui = null;
+  let nodeHost;
   for (const [architecture, archiveArch] of Object.entries(rule.archives)) {
     if (!["amd64", "arm64"].includes(architecture) || archiveArch !== architecture) throw new Error("Unsupported source artifact mapping");
     const name = `${rule.archivePrefix}-${version}-linux-${archiveArch}.tar.gz`;
@@ -244,6 +245,9 @@ async function verifyGlivelaRelease(request, rule, work, { release, run, api, pa
     const iperf = runCommand("tar", ["-xOzf", location, "iperf3"], { maxBuffer: 32 * 1024 * 1024 });
     const metadata = JSON.parse(runCommand("tar", ["-xOzf", location, "runtime.json"]).toString("utf8"));
     if (metadata.version !== version || metadata.commit !== request.sha || metadata.os !== "linux" || metadata.architecture !== architecture || metadata.hostTCPBudget !== "vastora-v1") throw new Error("Glivela runtime metadata differs from reviewed contract");
+    const hostContract = metadata.nodeHost ?? "";
+    if (hostContract !== "" && hostContract !== "v1" || nodeHost !== undefined && nodeHost !== hostContract) throw new Error("Native architectures must agree on the supported Glivela node host contract");
+    nodeHost = hostContract;
     if (sha256(iperf) !== rule.iperf3.digests[architecture] || metadata.iperf3?.version !== rule.iperf3.version || metadata.iperf3?.sha256 !== rule.iperf3.digests[architecture]) throw new Error("Glivela diagnostic identity differs from the reviewed release");
     const bundleUI = metadata.ui;
     if (!bundleUI || !sha256Pattern.test(bundleUI["glivela-ui.js"] ?? "") || !sha256Pattern.test(bundleUI["glivela-ui.css"] ?? "")) throw new Error("Glivela runtime metadata is missing UI digests");
@@ -255,7 +259,7 @@ async function verifyGlivelaRelease(request, rule, work, { release, run, api, pa
     stagedFiles.push({ architecture, name, size: raw.length, sha256: digest, location });
   }
   if (artifacts.length !== 2 || !ui) throw new Error("Both native platforms are required");
-  return { request, version, image: imageMeta.reference, artifacts, ui, stagedFiles };
+  return { request, version, image: imageMeta.reference, artifacts, ui, stagedFiles, ...(nodeHost ? { nodeHost } : {}) };
 }
 
 export async function verifyRelease(request, registry, work, runCommand = execute, download = fetchBounded, options = {}) {
@@ -388,7 +392,43 @@ export function applyRelease(catalog, verified, rule) {
     if (rule.runtimeBrand === "senlun" && app.runtime) migrateSenlunRecipe(app, id === rule.imageApp);
     if (original.version === app.version && JSON.stringify(original) !== JSON.stringify(app)) throw new Error("Published application identity is immutable");
   }
+  if (rule.independentUI && rule.repository === "petauron/glivela") {
+    const host = next.apps.find(item => item.id === "glivela-host");
+    if (host && verified.nodeHost !== "v1") throw new Error("Glivela node host cannot use a release without its runtime contract");
+    if (verified.nodeHost === "v1") {
+      const dual = next.apps.find(item => item.id === "glivela-dual");
+      if (!dual) throw new Error("Glivela node host requires the reviewed native worker recipe");
+      if (host) {
+        if (compareVersions(verified.version, host.version) < 0) throw new Error("Refusing Glivela node host rollback");
+        if (verified.version === host.version && !isDeepStrictEqual(host.artifacts, dual.artifacts)) throw new Error("Published Glivela node host is immutable");
+        host.version = verified.version;
+        host.artifacts = structuredClone(dual.artifacts);
+      } else {
+        next.apps.push(glivelaHostRecipe(dual));
+      }
+    }
+  }
   return next;
+}
+
+function glivelaHostRecipe(dual) {
+  const host = structuredClone(dual);
+  host.id = "glivela-host";
+  host.packageRevision = 1;
+  host.name = { en: "Glivela Node", "zh-CN": "Glivela 节点端" };
+  host.description = { en: "One managed node with independently enrolled workers.", "zh-CN": "统一安装，按需启用线路能力。" };
+  host.config = host.config.filter(field => ["controller_url", "network_interface", "ca_pem"].includes(field.key));
+  host.runtime.kind = "native";
+  const manager = host.runtime.nativeServices.services.find(service => service.name === "node").process;
+  const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
+  if (host.config.length !== 3 || bootstrap.mode.literal !== "node-pair" || manager.credentials.ca !== "ca_pem") throw new Error("Glivela node host requires the reviewed paired bootstrap layout");
+  manager.credentials = { ca: manager.credentials.ca };
+  bootstrap.mode.literal = "node-host";
+  for (const role of [bootstrap.entryNode.object, bootstrap.landingNode.object]) {
+    delete role.certificate;
+    delete role.key;
+  }
+  return host;
 }
 
 // Only materialize new runtime contracts alongside a newly verified release.

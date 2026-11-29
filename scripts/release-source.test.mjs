@@ -6,6 +6,7 @@ import path from "node:path";
 import { applyRelease, compareVersions, fetchBounded, parseChecksums, resolveGlivelaUIRevision, sha256, validateRequest, verifyRelease, verifyReleaseIdentity, verifyRecoveryProvenance } from "./release-source.mjs";
 import { stageGlivelaNative } from "./stage-glivela-native.mjs";
 import { stageSenlunNative } from "./stage-senlun-native.mjs";
+import { mergeReviewedRecipes } from "./catalog-plan.mjs";
 
 const registry = JSON.parse(readFileSync(new URL("../catalog/sources.json", import.meta.url)));
 const rule = registry.sources.senlun;
@@ -526,6 +527,7 @@ test("glivela release verification fails closed on CI gate, attestation, TCP bud
     ["CI gate skipped", f => { f.ciGate = "skipped"; }, /CI gate/],
     ["attestation rejected", f => { f.rejectAttestation = true; }, /attestation rejected/],
     ["hostTCPBudget changed", f => { f.runtimeByArch.amd64.hostTCPBudget = "other"; }, /runtime metadata/],
+    ["only one architecture supports the unified host", f => { f.runtimeByArch.amd64.nodeHost = "v1"; }, /agree on the supported Glivela node host/],
     ["amd64/arm64 UI digests disagree", f => { f.runtimeByArch.arm64.ui["glivela-ui.js"] = "9".repeat(64); }, /disagree on UI digests/],
   ]) {
     await t.test(name, async t => {
@@ -534,6 +536,31 @@ test("glivela release verification fails closed on CI gate, attestation, TCP bud
       await assert.rejects(f.verify(), expected);
     });
   }
+});
+
+test("unified Glivela recipe is materialized only from attested supporting bundles", async t => {
+  const fixture = glivelaFixture(t);
+  fixture.runtimeByArch.amd64.nodeHost = "v1";
+  fixture.runtimeByArch.arm64.nodeHost = "v1";
+  const verified = await fixture.verify();
+  const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
+  const rule = registry.sources.glivela;
+  const active = applyRelease(reviewed, verified, rule);
+  const host = active.apps.find(app => app.id === "glivela-host");
+  assert.ok(host);
+  assert.equal(host.version, verified.version);
+  assert.deepEqual(host.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem"]);
+  const manager = host.runtime.nativeServices.services.find(service => service.name === "node").process;
+  assert.deepEqual(manager.credentials, { ca: "ca_pem" });
+  const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
+  assert.equal(bootstrap.mode.literal, "node-host");
+  for (const role of [bootstrap.entryNode.object, bootstrap.landingNode.object]) {
+    assert.equal(role.certificate, undefined);
+    assert.equal(role.key, undefined);
+  }
+  assert.deepEqual(mergeReviewedRecipes(reviewed, active).apps.find(app => app.id === host.id), host);
+  assert.deepEqual(applyRelease(active, verified, rule), active);
+  assert.throws(() => applyRelease(active, { ...verified, nodeHost: undefined }, rule), /cannot use a release/);
 });
 
 test("resolveGlivelaUIRevision resolves exact protected-main commit and fails closed on draft or version mismatch", () => {

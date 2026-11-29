@@ -53,6 +53,11 @@ For automatic publication, an unprivileged `discover` job (running outside the
   asserts the freshly built UI bundles match the attested `runtime.json` SHA256 digests,
   and updates all four Glivela recipes (`meridian`, `glivela-entry`, `glivela-node`,
   `glivela-dual`) together.
+- When both verified native artifacts declare `nodeHost: "v1"`, the publisher
+  adds or updates `glivela-host` alongside them. The new installation needs a
+  controller address, network interface and CA. Role enrollments are supplied
+  separately after installation. Later publications carry forward the signed
+  host recipe and its immutable coordinates.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable
