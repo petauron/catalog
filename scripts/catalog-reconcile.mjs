@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogFromBundle, loadImportedLedger, mergeReviewedRecipes } from "./catalog-plan.mjs";
 import { validatePublication, verifyLedgerAsset } from "./publish-catalog.mjs";
-import { artifactAppIds, compareVersions, execute, validateRequest } from "./release-source.mjs";
+import { compareVersions, execute, releaseAppIds, validateRequest } from "./release-source.mjs";
 
 const AUTO_EVENTS = new Set(["schedule", "repository_dispatch"]);
 const MAX_CONSECUTIVE_AUTO_FAILURES = 2;
@@ -303,14 +303,16 @@ export function reconcileCatalog(env = process.env, run = execute) {
 
   for (const [application, rule] of Object.entries(registry.sources ?? {})) {
     if (rule?.autoPublish?.enabled !== true) continue;
-    const activeApp = active.apps.find(app => app.id === rule.imageApp);
-    const artifactIds = artifactAppIds(rule);
-    if (!activeApp || artifactIds.length === 0 || artifactIds.some(id => !active.apps.some(app => app.id === id))) continue;
+    const apps = releaseAppIds(rule).map(id => active.apps.find(app => app.id === id));
+    if (apps.length < 2 || apps.some(app => !app)) continue;
+    // The image application anchors image-bearing releases. Daylight advances
+    // both of its archive-based recipes from a single release.
+    const activeVersion = rule.imageApp ? apps[0].version : apps.map(app => app.version).sort(compareVersions)[0];
 
     const upstreamApi = endpoint => JSON.parse(run("gh", ["api", `repos/${rule.repository}/${endpoint}`]));
     const upstreamPages = endpoint => JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/${rule.repository}/${endpoint}`]));
     const upstreamReleases = upstreamApi("releases?per_page=100");
-    const candidate = selectCandidateRelease(upstreamReleases, activeApp.version, rule);
+    const candidate = selectCandidateRelease(upstreamReleases, activeVersion, rule);
     if (!candidate) continue;
 
     const sha = resolveTagCommit(upstreamApi, candidate.tag_name);
@@ -318,7 +320,7 @@ export function reconcileCatalog(env = process.env, run = execute) {
       console.log(`Skipping ${application} ${candidate.tag_name}: could not resolve tag commit`);
       continue;
     }
-    if (rule.nativeMirror === true && candidate.target_commitish !== sha) {
+    if ((rule.nativeMirror === true || rule.archivePrefix === "daylight") && candidate.target_commitish !== sha) {
       console.log(`Skipping ${application} ${candidate.tag_name}: release target commit differs from tag commit ${sha}`);
       continue;
     }

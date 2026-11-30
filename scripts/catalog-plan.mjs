@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validatePublication, verifyLedgerAsset } from "./publish-catalog.mjs";
-import { applyRelease, artifactAppIds, compareVersions, execute, migrateSenlunRecipe, resolveGlivelaUIRevision, sha256, validateRequest, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
+import { applyRelease, compareVersions, execute, migrateSenlunRecipe, releaseAppIds, resolveGlivelaUIRevision, sha256, validateRequest, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
 
 export function loadImportedLedger(directory) {
   const index = JSON.parse(readFileSync(path.join(directory, "index.json")));
@@ -136,7 +136,7 @@ export async function preparePublication(env = process.env, run = execute, verif
         if (compareVersions(verified.agentVersion, previous.version) > 0) verifyAgentRelease(verified, rule, run);
         else if (candidate.version !== previous.version || JSON.stringify(candidate.artifacts) !== JSON.stringify(previous.artifacts)) throw new Error("Unchanged Agent coordinates require their own reviewed publication");
       } else {
-        for (const id of [rule.imageApp, ...artifactAppIds(rule)]) {
+        for (const id of releaseAppIds(rule)) {
           const previous = plan.active.apps.find(app => app.id === id);
           const candidate = plan.candidate.apps.find(app => app.id === id);
           if (!previous || !candidate || compareVersions(verified.version, previous.version) < 0) throw new Error("Application version would move backwards");

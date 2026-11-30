@@ -28,13 +28,21 @@ async function verifyMirrorURL(url, digest, size, fetcher=fetch, label='Official
  if (!response.ok || !response.body || Number(response.headers.get('content-length')??0)>128*1024*1024) throw Error(`${label} is not available`);
  const chunks=[];let count=0;
  for await(const chunk of response.body){count+=chunk.length;if(count>size)throw Error(`${label} size differs`);chunks.push(chunk);}
- if(count!==size||sha256(Buffer.concat(chunks))!==digest)throw Error(`${label} digest differs`);
+ const bytes=Buffer.concat(chunks);
+ if(count!==size||sha256(bytes)!==digest)throw Error(`${label} digest differs`);
+ return bytes;
 }
 export async function verifyNativeMirror(version, architecture, digest, size, fetcher=fetch) {
  return verifyMirrorURL(nativeMirrorURL(version,architecture),digest,size,fetcher,'Official Glivela mirror');
 }
 export async function verifySenlunNativeMirror(version, architecture, digest, size, fetcher=fetch) {
  return verifyMirrorURL(senlunNativeMirrorURL(version,architecture),digest,size,fetcher,'Official Senlun mirror');
+}
+export async function readDaylightMirror(version, architecture, digest, size, fetcher = fetch) {
+  if (!versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) throw new Error("Invalid Daylight distribution identity");
+  const url = `https://downloads.petauron.com/daylight/v${version}/daylight-v${version}-linux-${architecture}.tar.gz`;
+  const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official Daylight mirror");
+  return { url, bytes };
 }
 export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},run=execFileSync){
  if(!directory||!lstatSync(directory).isDirectory()||lstatSync(directory).isSymbolicLink()||!/^[a-z0-9][a-z0-9.-]+$/.test(bucket??'')||!/^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(endpoint??''))throw Error('Invalid native mirror destination');
