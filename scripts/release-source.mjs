@@ -536,42 +536,42 @@ export function applyRelease(catalog, verified, rule) {
     if (original.version === app.version && JSON.stringify(original) !== JSON.stringify(app)) throw new Error("Published application identity is immutable");
   }
   if (rule.independentUI && rule.repository === "petauron/glivela") {
-    const host = next.apps.find(item => item.id === "glivela-host");
-    if (host && verified.nodeHost !== "v1") throw new Error("Glivela node host cannot use a release without its runtime contract");
+    const agent = next.apps.find(item => item.id === "glivela-agent");
+    if (agent && verified.nodeHost !== "v1") throw new Error("Glivela agent cannot use a release without its runtime contract");
     if (verified.nodeHost === "v1") {
       const dual = next.apps.find(item => item.id === "glivela-dual");
-      if (!dual) throw new Error("Glivela node host requires the reviewed native worker recipe");
-      if (host) {
-        if (compareVersions(verified.version, host.version) < 0) throw new Error("Refusing Glivela node host rollback");
-        if (verified.version === host.version && !isDeepStrictEqual(host.artifacts, dual.artifacts)) throw new Error("Published Glivela node host is immutable");
-        host.version = verified.version;
-        host.artifacts = structuredClone(dual.artifacts);
+      if (!dual) throw new Error("Glivela agent requires the reviewed native worker recipe");
+      if (agent) {
+        if (compareVersions(verified.version, agent.version) < 0) throw new Error("Refusing Glivela agent rollback");
+        if (verified.version === agent.version && !isDeepStrictEqual(agent.artifacts, dual.artifacts)) throw new Error("Published Glivela agent is immutable");
+        agent.version = verified.version;
+        agent.artifacts = structuredClone(dual.artifacts);
       } else {
-        next.apps.push(glivelaHostRecipe(dual));
+        next.apps.push(glivelaAgentRecipe(dual));
       }
     }
   }
   return next;
 }
 
-function glivelaHostRecipe(dual) {
-  const host = structuredClone(dual);
-  host.id = "glivela-host";
-  host.packageRevision = 1;
-  host.name = { en: "Glivela Node", "zh-CN": "Glivela 节点端" };
-  host.description = { en: "One managed node with independently enrolled workers.", "zh-CN": "统一安装，按需启用线路能力。" };
-  host.config = host.config.filter(field => ["controller_url", "network_interface", "ca_pem"].includes(field.key));
-  host.runtime.kind = "native";
-  const manager = host.runtime.nativeServices.services.find(service => service.name === "node").process;
+function glivelaAgentRecipe(dual) {
+  const agent = structuredClone(dual);
+  agent.id = "glivela-agent";
+  agent.packageRevision = 1;
+  agent.name = { en: "Glivela Node", "zh-CN": "Glivela 节点端" };
+  agent.description = { en: "One managed node with independently enrolled workers.", "zh-CN": "统一安装，按需启用线路能力。" };
+  agent.config = agent.config.filter(field => ["controller_url", "network_interface", "ca_pem"].includes(field.key));
+  agent.runtime.kind = "native";
+  const manager = agent.runtime.nativeServices.services.find(service => service.name === "node").process;
   const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
-  if (host.config.length !== 3 || bootstrap.mode.literal !== "node-pair" || manager.credentials.ca !== "ca_pem") throw new Error("Glivela node host requires the reviewed paired bootstrap layout");
+  if (agent.config.length !== 3 || bootstrap.mode.literal !== "node-pair" || manager.credentials.ca !== "ca_pem") throw new Error("Glivela agent requires the reviewed paired bootstrap layout");
   manager.credentials = { ca: manager.credentials.ca };
   bootstrap.mode.literal = "node-host";
   for (const role of [bootstrap.entryNode.object, bootstrap.landingNode.object]) {
     delete role.certificate;
     delete role.key;
   }
-  return host;
+  return agent;
 }
 
 // Only materialize new runtime contracts alongside a newly verified release.
