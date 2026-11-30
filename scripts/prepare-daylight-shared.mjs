@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { compareVersions } from "./release-source.mjs";
+import { compareVersions, execute } from "./release-source.mjs";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 try {
@@ -28,7 +28,7 @@ try {
     if (digest !== release.archives[name]) throw new Error("Archive differs from the verified inventory");
     const entries = execFileSync("tar", ["-tzf", file], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
     if (JSON.stringify(entries) !== JSON.stringify(members)) throw new Error("Shared website requires the exact reviewed archive members");
-    const content = execFileSync("tar", ["-xOzf", file, "site/index.html"], { maxBuffer: 512 * 1024, timeout: 30000 });
+    const content = execute("tar", ["-xOzf", file, "site/index.html"], { timeout: 30000 });
     if (!content.length || content.toString().includes("\uFFFD") || (page && !page.equals(content))) throw new Error("Both architectures must deliver the same nonempty UTF-8 page");
     page = content;
     digests[arch] = digest;
