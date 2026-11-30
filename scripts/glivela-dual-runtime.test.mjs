@@ -2,53 +2,32 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("single-role profiles reserve an isolated dormant companion without changing the bootstrap", () => {
+test("unified glivela-agent recipe keeps portable node-host runtime and retires split node keys", () => {
   const c = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  for (const id of ["glivela-entry", "glivela-node"]) {
-    const app = c.apps.find(a => a.id === id);
-    assert.deepEqual(app.runtime, JSON.parse(readFileSync(new URL(`../catalog/recipes/${id}.runtime.json`, import.meta.url))));
-    const { users, services } = app.runtime.nativeServices;
-    assert.deepEqual(users, ["xray", "companion-xray"]);
-    assert.deepEqual(services.map(s => [s.name, s.start]), [["node", "automatic"], ["xray", "manual"], ["companion-xray", "manual"]]);
-    const [manager, original, companion] = services;
-    const values = manager.process.configFiles[0].values;
-    assert.equal(values.mode.literal, "node");
-    assert.equal(values.xray.object.service.literal, "xray");
-    assert.equal(values.xray.object.role.literal, id === "glivela-entry" ? "entry" : "landing");
-    assert.equal(values.directory.runtime.name, "node-state");
-    assert.equal(values.certificate.runtime.name, "certificate");
-    assert.equal(values.key.runtime.name, "key");
-    assert.equal(original.managedUser, "xray");
-    assert.equal(original.stateCredentials["configuration.json"].storage, "node-state");
-    assert.equal(companion.stateCredentials["configuration.json"].storage, "companion-state");
-    assert.equal(companion.managedUser, "companion-xray");
-    assert.equal(companion.process.bindService, id === "glivela-node" ? true : undefined);
-    assert.deepEqual(manager.process.stateDirectories, ["node-state", "pair-manager-state", "companion-state"]);
-    assert.deepEqual((app.services ?? []).map(service => service.name), id === "glivela-entry" ? ["proxy"] : []);
-  }
-});
-
-test("dual-role package keeps separate authenticated worker identities and verified release coordinates", () => {
-  const c = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  const dual = c.apps.find(a => a.id === "glivela-dual");
-  const entry = c.apps.find(a => a.id === "glivela-entry");
-  assert.equal(dual.version, entry.version);
-  assert.deepEqual(dual.artifacts, entry.artifacts);
-  assert.deepEqual(dual.services, []);
-  assert.deepEqual(dual.runtime, JSON.parse(readFileSync(new URL("../catalog/recipes/glivela-dual.runtime.json", import.meta.url))));
-  assert.deepEqual(dual.runtime.requiredCapabilities, entry.runtime.requiredCapabilities);
-  const caps = dual.runtime.requiredCapabilities;
+  assert.ok(!c.apps.some(a => ["glivela-entry", "glivela-node", "glivela-dual"].includes(a.id)));
+  const controller = c.apps.find(a => a.id === "glivela");
+  const agent = c.apps.find(a => a.id === "glivela-agent");
+  assert.ok(controller && agent);
+  assert.equal(agent.version, controller.version);
+  assert.equal(agent.packageRevision, 1);
+  assert.deepEqual(agent.runtime, JSON.parse(readFileSync(new URL("../catalog/recipes/glivela-agent.runtime.json", import.meta.url))));
+  assert.equal(agent.runtime.kind, "native");
+  assert.equal(agent.runtime.version, 2);
+  const caps = agent.runtime.requiredCapabilities;
   assert.deepEqual(caps, caps.includes("host-tcp-budget") ? ["native-services", "root", "host-tcp-budget"] : ["native-services", "root"]);
-  const { users, services } = dual.runtime.nativeServices;
+  const { users, services } = agent.runtime.nativeServices;
   assert.deepEqual(users, ["entry-xray", "landing-xray"]);
   assert.deepEqual(services.map(s => [s.name, s.start]), [["node", "automatic"], ["entry-xray", "manual"], ["landing-xray", "manual"]]);
   const [manager, first, second] = services;
+  assert.deepEqual(manager.process.credentials, { ca: "ca_pem" });
   const v = manager.process.configFiles[0].values;
-  assert.equal(v.mode.literal, "node-pair");
+  assert.equal(v.mode.literal, "node-host");
   assert.equal(v.entryNode.object.xray.object.role.literal, "entry");
   assert.equal(v.landingNode.object.xray.object.role.literal, "landing");
-  assert.notDeepEqual(v.entryNode.object.certificate, v.landingNode.object.certificate);
-  assert.notDeepEqual(v.entryNode.object.key, v.landingNode.object.key);
+  for (const role of [v.entryNode.object, v.landingNode.object]) {
+    assert.equal(role.certificate, undefined);
+    assert.equal(role.key, undefined);
+  }
   assert.deepEqual(manager.process.stateDirectories, ["manager-state", "entry-state", "landing-state"]);
   assert.equal(first.managedUser, "entry-xray");
   assert.equal(second.managedUser, "landing-xray");
@@ -56,7 +35,9 @@ test("dual-role package keeps separate authenticated worker identities and verif
   assert.equal(second.process.bindService, undefined);
   assert.equal(first.stateCredentials["configuration.json"].storage, "entry-state");
   assert.equal(second.stateCredentials["configuration.json"].storage, "landing-state");
-  for (const field of dual.config.filter(f => /pem$/.test(f.key))) assert.equal(field.secret, true);
+  assert.deepEqual(agent.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem", "backend_port"]);
+  for (const field of agent.config.filter(f => /pem$/.test(f.key))) assert.equal(field.secret, true);
+  assert.deepEqual(agent.services, [{ name: "proxy", protocol: "tcp", proxyProtocol: "v2", containerPort: 10443, hostPortField: "backend_port" }]);
   const helper = readFileSync(new URL("./prepare-glivela-release.mjs", import.meta.url), "utf8");
-  assert.match(helper, /\["glivela", "glivela-entry", "glivela-node", "glivela-dual"\]/);
+  assert.match(helper, /\["glivela", "glivela-agent"\]/);
 });

@@ -475,10 +475,12 @@ function glivelaFixture(t) {
   return fixture;
 }
 
-test("glivela release verification attests image, metadata and archives, checks iperf3/UI/CI, and updates all four recipes", async t => {
+test("glivela release verification attests image, metadata and archives, checks iperf3/UI/CI, and updates both canonical recipes", async t => {
   assert.equal(registry.sources.glivela.iperf3.digests.amd64, "ef4c89f3fc01c56cf00d34b900024c74f68e540dab452eef4fd902544d9c1c64");
   assert.equal(registry.sources.glivela.iperf3.digests.arm64, "34364466812357fe021a8647cb433c8006b0360e3b690ecda470a979a2601031");
   const fixture = glivelaFixture(t);
+  fixture.runtimeByArch.amd64.nodeHost = "v1";
+  fixture.runtimeByArch.arm64.nodeHost = "v1";
   assert.equal(validateRequest(fixture.gRequest, registry), registry.sources.glivela);
   const verified = await fixture.verify();
   assert.equal(verified.version, "0.2.0");
@@ -498,7 +500,7 @@ test("glivela release verification attests image, metadata and archives, checks 
   const input = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   const original = structuredClone(input);
   const next = applyRelease(input, verified, registry.sources.glivela);
-  for (const id of ["glivela", "glivela-entry", "glivela-node", "glivela-dual"]) {
+  for (const id of ["glivela", "glivela-agent"]) {
     const app = next.apps.find(item => item.id === id);
     const prev = original.apps.find(item => item.id === id);
     assert.equal(app.version, "0.2.0");
@@ -565,8 +567,13 @@ test("unified Glivela recipe is materialized only from attested supporting bundl
   }
   assert.deepEqual(mergeReviewedRecipes(reviewed, active).apps.find(app => app.id === agent.id), agent);
   const withRetiredHost = structuredClone(active);
-  withRetiredHost.apps.push({ ...structuredClone(agent), id: "glivela-host" });
-  assert.equal(mergeReviewedRecipes(reviewed, withRetiredHost).apps.find(app => app.id === "glivela-host"), undefined);
+  for (const retiredId of ["glivela-host", "glivela-entry", "glivela-node", "glivela-dual"]) {
+    withRetiredHost.apps.push({ ...structuredClone(agent), id: retiredId });
+  }
+  const mergedWithoutRetired = mergeReviewedRecipes(reviewed, withRetiredHost);
+  for (const retiredId of ["glivela-host", "glivela-entry", "glivela-node", "glivela-dual"]) {
+    assert.equal(mergedWithoutRetired.apps.find(app => app.id === retiredId), undefined);
+  }
   assert.deepEqual(applyRelease(active, verified, rule), active);
   assert.throws(() => applyRelease(active, { ...verified, nodeHost: undefined }, rule), /cannot use a release/);
 });

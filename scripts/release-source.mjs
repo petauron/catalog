@@ -535,63 +535,10 @@ export function applyRelease(catalog, verified, rule) {
     if (rule.archivePrefix === "daylight" && verified.siteFiles?.length > 1) updateDaylightSiteRecipe(app, verified.siteFiles);
     if (original.version === app.version && JSON.stringify(original) !== JSON.stringify(app)) throw new Error("Published application identity is immutable");
   }
-  if (rule.independentUI && rule.repository === "petauron/glivela") {
-    const agent = next.apps.find(item => item.id === "glivela-agent");
-    if (agent && verified.nodeHost !== "v1") throw new Error("Glivela agent cannot use a release without its runtime contract");
-    if (verified.nodeHost === "v1") {
-      const dual = next.apps.find(item => item.id === "glivela-dual");
-      if (!dual) throw new Error("Glivela agent requires the reviewed native worker recipe");
-      if (agent) {
-        if (compareVersions(verified.version, agent.version) < 0) throw new Error("Refusing Glivela agent rollback");
-        if (verified.version === agent.version && !isDeepStrictEqual(agent.artifacts, dual.artifacts)) throw new Error("Published Glivela agent is immutable");
-        agent.version = verified.version;
-        agent.artifacts = structuredClone(dual.artifacts);
-      } else {
-        next.apps.push(glivelaAgentRecipe(dual));
-      }
-    }
+  if (rule.independentUI && rule.repository === "petauron/glivela" && verified.nodeHost !== "v1") {
+    throw new Error("Glivela agent cannot use a release without its runtime contract");
   }
   return next;
-}
-
-function glivelaAgentRecipe(dual) {
-  const agent = structuredClone(dual);
-  agent.id = "glivela-agent";
-  agent.packageRevision = 1;
-  agent.name = { en: "Glivela Node", "zh-CN": "Glivela 节点端" };
-  agent.description = { en: "One managed node with independently enrolled workers.", "zh-CN": "统一安装，按需启用线路能力。" };
-  agent.config = agent.config.filter(field => ["controller_url", "network_interface", "ca_pem"].includes(field.key));
-  agent.runtime.kind = "native";
-  const manager = agent.runtime.nativeServices.services.find(service => service.name === "node").process;
-  const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
-  if (agent.config.length !== 3 || bootstrap.mode.literal !== "node-pair" || manager.credentials.ca !== "ca_pem") throw new Error("Glivela agent requires the reviewed paired bootstrap layout");
-  manager.credentials = { ca: manager.credentials.ca };
-  bootstrap.mode.literal = "node-host";
-  for (const role of [bootstrap.entryNode.object, bootstrap.landingNode.object]) {
-    delete role.certificate;
-    delete role.key;
-  }
-  agent.config.push({
-    key: "backend_port",
-    type: "integer",
-    label: { en: "Private shared-443 Xray backend port (optional)", "zh-CN": "共享 443 后端端口（可选）" },
-    description: {
-      en: "Optional TCP backend port for hosts sharing public 443 through Vastora HAProxy. Leave empty unless binding a shared-443 entry.",
-      "zh-CN": "仅在通过 Vastora HAProxy 共享公网 443 时填写；未启用共享 443 时留空。",
-    },
-    required: false,
-    secret: false,
-  });
-  agent.services = [
-    {
-      name: "proxy",
-      protocol: "tcp",
-      proxyProtocol: "v2",
-      containerPort: 10443,
-      hostPortField: "backend_port",
-    },
-  ];
-  return agent;
 }
 
 // Only materialize new runtime contracts alongside a newly verified release.

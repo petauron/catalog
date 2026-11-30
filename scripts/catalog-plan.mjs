@@ -59,17 +59,11 @@ export function mergeReviewedRecipes(reviewed, active) {
       const files = previous.runtime.nativeServices.services[0].process.files;
       updateDaylightSiteRecipe(app, files.map(file => file.path).filter(name => name.startsWith("site/")));
     }
-    app.images = app.images?.map(image => ({ ...image, reference: previous.images?.find(old => old.name === image.name)?.reference ?? image.reference }));
-    app.artifacts = app.artifacts?.map(artifact => {
+    if (app.images) app.images = app.images.map(image => ({ ...image, reference: previous.images?.find(old => old.name === image.name)?.reference ?? image.reference }));
+    if (app.artifacts) app.artifacts = app.artifacts.map(artifact => {
       const old = previous.artifacts?.find(item => item.name === artifact.name && item.operatingSystem === artifact.operatingSystem && item.architecture === artifact.architecture);
       return old ? { ...artifact, url: old.url, sha256: old.sha256 } : artifact;
     });
-  }
-  // The unified recipe is materialized only from an attested, supporting
-  // Glivela release. Carry it forward on unrelated catalog publications.
-  const glivelaAgent = active?.apps.find(app => app.id === "glivela-agent");
-  if (glivelaAgent && !next.apps.some(app => app.id === glivelaAgent.id)) {
-    next.apps.push(structuredClone(glivelaAgent));
   }
   return next;
 }

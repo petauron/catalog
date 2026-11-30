@@ -51,8 +51,13 @@ For automatic publication, an unprivileged `discover` job (running outside the
   `downloads.petauron.com`. The subsequent `publish` job re-verifies provenance and the
   public mirror, checks out the verified protected-main Glivela commit for `meridian-ui`,
   asserts the freshly built UI bundles match the attested `runtime.json` SHA256 digests,
-  and updates all four Glivela recipes (`meridian`, `glivela-entry`, `glivela-node`,
-  `glivela-dual`) together.
+  and updates both canonical Glivela recipes (`glivela` and `glivela-agent`)
+  together when both verified native artifacts declare `nodeHost: "v1"`. The
+  unified `glivela-agent` installation needs a controller address, network
+  interface and CA, plus an optional `backend_port` for hosts retaining a
+  Vastora shared-443 `proxy` TCP service; role enrollments are supplied
+  separately after installation. Legacy split node keys (`glivela-entry`,
+  `glivela-node`, `glivela-dual`) remain in immutable signed history only.
 - Daylight's release workflow delivers both archives directly to its public R2
   prefix. Catalog verifies the protected main push, successful publishing job
   and exact merged PR head CI. It compares the release inventory and checksums
@@ -61,12 +66,6 @@ For automatic publication, an unprivileged `discover` job (running outside the
   shared Caddy configuration. For a multi-page archive, the recipe declares the
   complete file inventory and requires the Agent's `shared-caddy-files`
   capability.
-- When both verified native artifacts declare `nodeHost: "v1"`, the publisher
-  adds or updates `glivela-agent` alongside them. The new installation needs a
-  controller address, network interface and CA, plus an optional `backend_port`
-  for hosts retaining a Vastora shared-443 `proxy` TCP service. Role enrollments
-  are supplied separately after installation. Later publications carry forward
-  the signed agent recipe and its immutable coordinates.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable
@@ -148,7 +147,7 @@ native archives and the immutable two-platform controller image index. Release
 assets use the exact authenticated GitHub asset ID through the existing CLI,
 with bounded output and unchanged inventory, size and digest checks; browser
 download URLs remain the published recipe coordinates. It never executes
-downloaded files. It then updates only the four Glivela recipe versions
+downloaded files. It then updates only the two canonical Glivela recipe versions
 and release coordinates, verifies that `.github/workflows/publish.yml` retains
 the dynamic verified UI checkout pin, and updates the UI baseline test contract.
 It also advances only Glivela's machine-identity digest and version comment in

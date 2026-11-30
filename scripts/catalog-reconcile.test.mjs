@@ -224,7 +224,7 @@ test("reconcileCatalog respects kill switch without calling GitHub", () => {
 test("glivela auto-publish selects newer stable release and requires exact main push CI gate", () => {
   assert.equal(glivelaRule.autoPublish.enabled, true);
   assert.equal(glivelaRule.autoPublish.allowPrerelease, false);
-  assert.deepEqual(glivelaRule.artifactApps, ["glivela-entry", "glivela-node", "glivela-dual"]);
+  assert.deepEqual(glivelaRule.artifactApps, ["glivela-agent"]);
   const releases = [
     { tag_name: "v0.2.1-alpha.1", draft: false, prerelease: true, published_at: "2026-11-23T02:00:00Z" },
     { tag_name: "v0.2.0", draft: false, prerelease: false, published_at: "2026-11-23T01:00:00Z" },

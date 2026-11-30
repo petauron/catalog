@@ -1296,16 +1296,16 @@
       }
     },
     {
-      "id": "glivela-entry",
+      "id": "glivela-agent",
       "version": "0.1.1",
-      "packageRevision": 4,
+      "packageRevision": 1,
       "name": {
-        "en": "Glivela Entry",
-        "zh-CN": "Glivela 线路端"
+        "en": "Glivela Node",
+        "zh-CN": "Glivela 节点端"
       },
       "description": {
-        "en": "Application-owned native Glivela and Xray services. Preserve node identity and import configuration before traffic cutover.",
-        "zh-CN": "应用自主管理的原生 Glivela 和 Xray 服务；切换流量前保留节点身份并导入配置。"
+        "en": "One managed node with independently enrolled workers.",
+        "zh-CN": "统一安装，按需启用线路能力。"
       },
       "license": "Apache-2.0",
       "hostAccess": true,
@@ -1339,34 +1339,6 @@
           "secret": false
         },
         {
-          "key": "certificate_pem",
-          "type": "string",
-          "label": {
-            "en": "Client/server certificate PEM",
-            "zh-CN": "客户端或服务端证书 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "private_key_pem",
-          "type": "string",
-          "label": {
-            "en": "Private key PEM",
-            "zh-CN": "私钥 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
           "key": "ca_pem",
           "type": "string",
           "label": {
@@ -1384,14 +1356,14 @@
           "key": "backend_port",
           "type": "integer",
           "label": {
-            "en": "Existing private Xray backend port",
-            "zh-CN": "现有 Xray 私网后端端口"
+            "en": "Private shared-443 Xray backend port (optional)",
+            "zh-CN": "共享 443 后端端口（可选）"
           },
           "description": {
-            "en": "Must match the imported Xray listener. Retain the public gateway port and published endpoint.",
-            "zh-CN": "必须与导入的 Xray 监听端口一致；保留公网网关端口和发布入口。"
+            "en": "Optional TCP backend port for hosts sharing public 443 through Vastora HAProxy. Leave empty unless binding a shared-443 entry.",
+            "zh-CN": "仅在通过 Vastora HAProxy 共享公网 443 时填写；未启用共享 443 时留空。"
           },
-          "required": true,
+          "required": false,
           "secret": false
         }
       ],
@@ -1415,727 +1387,6 @@
       ],
       "runtime": {
         "kind": "native",
-        "version": 2,
-        "requiredCapabilities": [
-          "native-services",
-          "root",
-          "host-tcp-budget"
-        ],
-        "storage": [
-          {
-            "name": "node-state",
-            "persistent": true
-          },
-          {
-            "name": "pair-manager-state",
-            "persistent": true
-          },
-          {
-            "name": "companion-state",
-            "persistent": true
-          }
-        ],
-        "nativeServices": {
-          "namespace": "glivela",
-          "users": [
-            "xray",
-            "companion-xray"
-          ],
-          "services": [
-            {
-              "name": "node",
-              "start": "automatic",
-              "process": {
-                "artifact": "bundle",
-                "executable": "glivela",
-                "files": [
-                  {
-                    "path": "glivela",
-                    "executable": true
-                  },
-                  {
-                    "path": "runtime.json"
-                  },
-                  {
-                    "path": "LICENSE.glivela"
-                  },
-                  {
-                    "path": "LICENSE.xray"
-                  },
-                  {
-                    "path": "LICENSE.iperf3"
-                  },
-                  {
-                    "path": "iperf3",
-                    "executable": true
-                  },
-                  {
-                    "path": "glivela-ui.js"
-                  },
-                  {
-                    "path": "glivela-ui.css"
-                  }
-                ],
-                "user": "root",
-                "stateDirectories": [
-                  "node-state",
-                  "pair-manager-state",
-                  "companion-state"
-                ],
-                "credentials": {
-                  "certificate": "certificate_pem",
-                  "key": "private_key_pem",
-                  "ca": "ca_pem"
-                },
-                "arguments": [
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "config-file",
-                      "name": "node.json"
-                    }
-                  }
-                ],
-                "configFiles": [
-                  {
-                    "path": "node.json",
-                    "format": "json",
-                    "values": {
-                      "mode": {
-                        "literal": "node"
-                      },
-                      "installation": {
-                        "runtime": {
-                          "kind": "native-installation"
-                        }
-                      },
-                      "service": {
-                        "literal": "node"
-                      },
-                      "directory": {
-                        "runtime": {
-                          "kind": "state-directory",
-                          "name": "node-state"
-                        }
-                      },
-                      "certificate": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "certificate"
-                        }
-                      },
-                      "key": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "key"
-                        }
-                      },
-                      "ca": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "ca"
-                        }
-                      },
-                      "controller": {
-                        "config": "controller_url"
-                      },
-                      "xray": {
-                        "object": {
-                          "role": {
-                            "literal": "entry"
-                          },
-                          "installation": {
-                            "runtime": {
-                              "kind": "native-installation"
-                            }
-                          },
-                          "service": {
-                            "literal": "xray"
-                          },
-                          "interface": {
-                            "config": "network_interface"
-                          }
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "name": "xray",
-              "start": "manual",
-              "managedUser": "xray",
-              "stateCredentials": {
-                "configuration.json": {
-                  "storage": "node-state",
-                  "path": "config.json"
-                }
-              },
-              "process": {
-                "artifact": "bundle",
-                "executable": "xray",
-                "bindService": true,
-                "files": [
-                  {
-                    "path": "xray",
-                    "executable": true
-                  }
-                ],
-                "arguments": [
-                  {
-                    "literal": "run"
-                  },
-                  {
-                    "literal": "-format"
-                  },
-                  {
-                    "literal": "json"
-                  },
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "credential-file",
-                      "name": "configuration.json"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "name": "companion-xray",
-              "start": "manual",
-              "managedUser": "companion-xray",
-              "stateCredentials": {
-                "configuration.json": {
-                  "storage": "companion-state",
-                  "path": "config.json"
-                }
-              },
-              "process": {
-                "artifact": "bundle",
-                "executable": "xray",
-                "files": [
-                  {
-                    "path": "xray",
-                    "executable": true
-                  }
-                ],
-                "arguments": [
-                  {
-                    "literal": "run"
-                  },
-                  {
-                    "literal": "-format"
-                  },
-                  {
-                    "literal": "json"
-                  },
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "credential-file",
-                      "name": "configuration.json"
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      },
-      "services": [
-        {
-          "name": "proxy",
-          "protocol": "tcp",
-          "proxyProtocol": "v2",
-          "containerPort": 10443,
-          "hostPortField": "backend_port"
-        }
-      ]
-    },
-    {
-      "id": "glivela-node",
-      "version": "0.1.1",
-      "packageRevision": 3,
-      "name": {
-        "en": "Glivela Landing",
-        "zh-CN": "Glivela 落地端"
-      },
-      "description": {
-        "en": "Application-owned native Glivela and Xray services. Preserve node identity and import configuration before traffic cutover.",
-        "zh-CN": "应用自主管理的原生 Glivela 和 Xray 服务；切换流量前保留节点身份并导入配置。"
-      },
-      "license": "Apache-2.0",
-      "hostAccess": true,
-      "config": [
-        {
-          "key": "controller_url",
-          "type": "string",
-          "label": {
-            "en": "Private controller HTTPS URL",
-            "zh-CN": "私网控制端 HTTPS 地址"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": false
-        },
-        {
-          "key": "network_interface",
-          "type": "string",
-          "label": {
-            "en": "Private network interface",
-            "zh-CN": "私网网卡名称"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": false
-        },
-        {
-          "key": "certificate_pem",
-          "type": "string",
-          "label": {
-            "en": "Client/server certificate PEM",
-            "zh-CN": "客户端或服务端证书 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "private_key_pem",
-          "type": "string",
-          "label": {
-            "en": "Private key PEM",
-            "zh-CN": "私钥 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "ca_pem",
-          "type": "string",
-          "label": {
-            "en": "Trusted CA PEM",
-            "zh-CN": "受信 CA PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        }
-      ],
-      "artifacts": [
-        {
-          "name": "bundle",
-          "operatingSystem": "linux",
-          "architecture": "amd64",
-          "url": "https://downloads.petauron.com/vastora/catalog/artifacts/glivela/v0.1.1/glivela-0.1.1-linux-amd64.tar.gz",
-          "sha256": "09d8d4f4c22ce84f7065a6e15c3b556f897db91b2930087d1e8ecaf0916264c0",
-          "format": "tar.gz"
-        },
-        {
-          "name": "bundle",
-          "operatingSystem": "linux",
-          "architecture": "arm64",
-          "url": "https://downloads.petauron.com/vastora/catalog/artifacts/glivela/v0.1.1/glivela-0.1.1-linux-arm64.tar.gz",
-          "sha256": "37a42bdfedde711ff617c9ff879cfa4eaef59336822bb6e016657f9f9d17d5b7",
-          "format": "tar.gz"
-        }
-      ],
-      "runtime": {
-        "kind": "systemd",
-        "version": 2,
-        "requiredCapabilities": [
-          "native-services",
-          "root",
-          "host-tcp-budget"
-        ],
-        "storage": [
-          {
-            "name": "node-state",
-            "persistent": true
-          },
-          {
-            "name": "pair-manager-state",
-            "persistent": true
-          },
-          {
-            "name": "companion-state",
-            "persistent": true
-          }
-        ],
-        "nativeServices": {
-          "namespace": "glivela",
-          "users": [
-            "xray",
-            "companion-xray"
-          ],
-          "services": [
-            {
-              "name": "node",
-              "start": "automatic",
-              "process": {
-                "artifact": "bundle",
-                "executable": "glivela",
-                "files": [
-                  {
-                    "path": "glivela",
-                    "executable": true
-                  },
-                  {
-                    "path": "runtime.json"
-                  },
-                  {
-                    "path": "LICENSE.glivela"
-                  },
-                  {
-                    "path": "LICENSE.xray"
-                  },
-                  {
-                    "path": "LICENSE.iperf3"
-                  },
-                  {
-                    "path": "iperf3",
-                    "executable": true
-                  },
-                  {
-                    "path": "glivela-ui.js"
-                  },
-                  {
-                    "path": "glivela-ui.css"
-                  }
-                ],
-                "user": "root",
-                "stateDirectories": [
-                  "node-state",
-                  "pair-manager-state",
-                  "companion-state"
-                ],
-                "credentials": {
-                  "certificate": "certificate_pem",
-                  "key": "private_key_pem",
-                  "ca": "ca_pem"
-                },
-                "arguments": [
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "config-file",
-                      "name": "node.json"
-                    }
-                  }
-                ],
-                "configFiles": [
-                  {
-                    "path": "node.json",
-                    "format": "json",
-                    "values": {
-                      "mode": {
-                        "literal": "node"
-                      },
-                      "installation": {
-                        "runtime": {
-                          "kind": "native-installation"
-                        }
-                      },
-                      "service": {
-                        "literal": "node"
-                      },
-                      "directory": {
-                        "runtime": {
-                          "kind": "state-directory",
-                          "name": "node-state"
-                        }
-                      },
-                      "certificate": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "certificate"
-                        }
-                      },
-                      "key": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "key"
-                        }
-                      },
-                      "ca": {
-                        "runtime": {
-                          "kind": "credential-file",
-                          "name": "ca"
-                        }
-                      },
-                      "controller": {
-                        "config": "controller_url"
-                      },
-                      "xray": {
-                        "object": {
-                          "role": {
-                            "literal": "landing"
-                          },
-                          "installation": {
-                            "runtime": {
-                              "kind": "native-installation"
-                            }
-                          },
-                          "service": {
-                            "literal": "xray"
-                          },
-                          "interface": {
-                            "config": "network_interface"
-                          }
-                        }
-                      }
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "name": "xray",
-              "start": "manual",
-              "managedUser": "xray",
-              "stateCredentials": {
-                "configuration.json": {
-                  "storage": "node-state",
-                  "path": "config.json"
-                }
-              },
-              "process": {
-                "artifact": "bundle",
-                "executable": "xray",
-                "files": [
-                  {
-                    "path": "xray",
-                    "executable": true
-                  }
-                ],
-                "arguments": [
-                  {
-                    "literal": "run"
-                  },
-                  {
-                    "literal": "-format"
-                  },
-                  {
-                    "literal": "json"
-                  },
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "credential-file",
-                      "name": "configuration.json"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "name": "companion-xray",
-              "start": "manual",
-              "managedUser": "companion-xray",
-              "stateCredentials": {
-                "configuration.json": {
-                  "storage": "companion-state",
-                  "path": "config.json"
-                }
-              },
-              "process": {
-                "artifact": "bundle",
-                "executable": "xray",
-                "files": [
-                  {
-                    "path": "xray",
-                    "executable": true
-                  }
-                ],
-                "arguments": [
-                  {
-                    "literal": "run"
-                  },
-                  {
-                    "literal": "-format"
-                  },
-                  {
-                    "literal": "json"
-                  },
-                  {
-                    "literal": "-config"
-                  },
-                  {
-                    "runtime": {
-                      "kind": "credential-file",
-                      "name": "configuration.json"
-                    }
-                  }
-                ],
-                "bindService": true
-              }
-            }
-          ]
-        }
-      }
-    },
-    {
-      "id": "glivela-dual",
-      "version": "0.1.1",
-      "packageRevision": 1,
-      "name": {
-        "en": "Glivela Entry + Landing",
-        "zh-CN": "Glivela 入口与落地"
-      },
-      "description": {
-        "en": "One native Glivela manager with independently authenticated entry and landing workers.",
-        "zh-CN": "同机入口与落地，由一个原生 Glivela 节点端统一管理，分别验证身份与授权。"
-      },
-      "license": "Apache-2.0",
-      "hostAccess": true,
-      "config": [
-        {
-          "key": "controller_url",
-          "type": "string",
-          "label": {
-            "en": "Private controller HTTPS URL",
-            "zh-CN": "私网控制端 HTTPS 地址"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": false
-        },
-        {
-          "key": "network_interface",
-          "type": "string",
-          "label": {
-            "en": "Private network interface",
-            "zh-CN": "私网网卡名称"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": false
-        },
-        {
-          "key": "ca_pem",
-          "type": "string",
-          "label": {
-            "en": "Trusted CA PEM",
-            "zh-CN": "受信 CA PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "entry_certificate_pem",
-          "type": "string",
-          "label": {
-            "en": "Entry client certificate PEM",
-            "zh-CN": "入口证书 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "entry_private_key_pem",
-          "type": "string",
-          "label": {
-            "en": "Entry private key PEM",
-            "zh-CN": "入口私钥 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "landing_certificate_pem",
-          "type": "string",
-          "label": {
-            "en": "Landing client certificate PEM",
-            "zh-CN": "落地证书 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        },
-        {
-          "key": "landing_private_key_pem",
-          "type": "string",
-          "label": {
-            "en": "Landing private key PEM",
-            "zh-CN": "落地私钥 PEM"
-          },
-          "description": {
-            "en": "Initial installation input; preserve existing application configuration on update.",
-            "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
-          },
-          "required": true,
-          "secret": true
-        }
-      ],
-      "artifacts": [
-        {
-          "name": "bundle",
-          "operatingSystem": "linux",
-          "architecture": "amd64",
-          "url": "https://downloads.petauron.com/vastora/catalog/artifacts/glivela/v0.1.1/glivela-0.1.1-linux-amd64.tar.gz",
-          "sha256": "09d8d4f4c22ce84f7065a6e15c3b556f897db91b2930087d1e8ecaf0916264c0",
-          "format": "tar.gz"
-        },
-        {
-          "name": "bundle",
-          "operatingSystem": "linux",
-          "architecture": "arm64",
-          "url": "https://downloads.petauron.com/vastora/catalog/artifacts/glivela/v0.1.1/glivela-0.1.1-linux-arm64.tar.gz",
-          "sha256": "37a42bdfedde711ff617c9ff879cfa4eaef59336822bb6e016657f9f9d17d5b7",
-          "format": "tar.gz"
-        }
-      ],
-      "runtime": {
-        "kind": "systemd",
         "version": 2,
         "requiredCapabilities": [
           "native-services",
@@ -2204,10 +1455,6 @@
                   "landing-state"
                 ],
                 "credentials": {
-                  "entry-certificate": "entry_certificate_pem",
-                  "entry-key": "entry_private_key_pem",
-                  "landing-certificate": "landing_certificate_pem",
-                  "landing-key": "landing_private_key_pem",
                   "ca": "ca_pem"
                 },
                 "arguments": [
@@ -2227,7 +1474,7 @@
                     "format": "json",
                     "values": {
                       "mode": {
-                        "literal": "node-pair"
+                        "literal": "node-host"
                       },
                       "installation": {
                         "runtime": {
@@ -2260,18 +1507,6 @@
                             "runtime": {
                               "kind": "state-directory",
                               "name": "entry-state"
-                            }
-                          },
-                          "certificate": {
-                            "runtime": {
-                              "kind": "credential-file",
-                              "name": "entry-certificate"
-                            }
-                          },
-                          "key": {
-                            "runtime": {
-                              "kind": "credential-file",
-                              "name": "entry-key"
                             }
                           },
                           "ca": {
@@ -2320,18 +1555,6 @@
                             "runtime": {
                               "kind": "state-directory",
                               "name": "landing-state"
-                            }
-                          },
-                          "certificate": {
-                            "runtime": {
-                              "kind": "credential-file",
-                              "name": "landing-certificate"
-                            }
-                          },
-                          "key": {
-                            "runtime": {
-                              "kind": "credential-file",
-                              "name": "landing-key"
                             }
                           },
                           "ca": {
@@ -2454,7 +1677,15 @@
           ]
         }
       },
-      "services": []
+      "services": [
+        {
+          "name": "proxy",
+          "protocol": "tcp",
+          "proxyProtocol": "v2",
+          "containerPort": 10443,
+          "hostPortField": "backend_port"
+        }
+      ]
     },
     {
       "id": "daylight",
