@@ -108,14 +108,14 @@ test("disabled production never contacts GitHub or creates a signing plan", asyn
 test("production recipes use schema 4 and reviewed runtime declarations", () => {
   const recipe = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   assert.equal(recipe.schemaVersion, 4);
-  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https"].includes(app.id)));
+  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https", "daylight-https"].includes(app.id)));
   for (const app of recipe.apps) {
     assert.ok(app.packageRevision > 0);
     const glivela = ["glivela-entry", "glivela-node", "glivela-dual"].includes(app.id);
-    const daylight = ["daylight", "daylight-https"].includes(app.id);
+    const daylight = app.id === "daylight";
     const senlunAgent = app.id === "senlun-agent";
     assert.equal(app.runtime?.version, glivela || daylight || senlunAgent ? 2 : 1);
-    const portable = ["glivela-entry", "senlun-agent", "daylight", "daylight-https"].includes(app.id);
+    const portable = ["glivela-entry", "senlun-agent", "daylight"].includes(app.id);
     if (glivela || daylight || senlunAgent) assert.equal(app.runtime.kind, portable ? "native" : "systemd");
     if (glivela) {
       assert.equal(app.runtime.kind, portable ? "native" : "systemd");

@@ -75,7 +75,7 @@
       "autoPublish": {
         "enabled": true
       },
-      "artifactApps": ["daylight", "daylight-https"],
+      "artifactApps": ["daylight"],
       "artifactName": "caddy",
       "archivePrefix": "daylight"
     }

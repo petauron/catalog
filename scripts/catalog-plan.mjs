@@ -54,7 +54,7 @@ export function mergeReviewedRecipes(reviewed, active) {
     // Keep the verified release runtime contract when reviewed recipes lag it.
     if (app.id === "senlun" && previous.runtime?.docker?.containers.some(container => container.environment?.SENLUN_PUBLIC_URL)) migrateSenlunRecipe(app, true);
     if (app.id === "senlun-agent" && previous.runtime?.systemd?.executable === "senlun-agent") migrateSenlunRecipe(app, false);
-    if (["daylight", "daylight-https"].includes(app.id) && previous.runtime?.requiredCapabilities?.includes("shared-caddy-files")) {
+    if (app.id === "daylight" && previous.runtime?.requiredCapabilities?.includes("shared-caddy-files")) {
       const files = previous.runtime.nativeServices.services[0].process.files;
       updateDaylightSiteRecipe(app, files.map(file => file.path).filter(name => name.startsWith("site/")));
     }

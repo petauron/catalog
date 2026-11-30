@@ -32,7 +32,7 @@ try {
   }
   const file = "catalog/catalog.json";
   const catalog = JSON.parse(readFileSync(file));
-  for (const id of ["daylight", "daylight-https"]) {
+  for (const id of ["daylight"]) {
     const app = catalog.apps.find(app => app.id === id);
     if (!app || compareVersions(version, app.version) <= 0 || app.runtime.kind !== "systemd" || app.runtime.version !== 2 || app.runtime.nativeServices.services.length !== 1) throw new Error("Expected an earlier reviewed Daylight recipe");
     if (app.artifacts.length !== 2 || new Set(app.artifacts.map(artifact => artifact.architecture)).size !== 2) throw new Error("Both reviewed Linux architectures are required");
