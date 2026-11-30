@@ -549,7 +549,12 @@ test("unified Glivela recipe is materialized only from attested supporting bundl
   const agent = active.apps.find(app => app.id === "glivela-agent");
   assert.ok(agent);
   assert.equal(agent.version, verified.version);
-  assert.deepEqual(agent.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem"]);
+  assert.deepEqual(agent.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem", "backend_port"]);
+  const backendPort = agent.config.find(field => field.key === "backend_port");
+  assert.equal(backendPort.type, "integer");
+  assert.equal(backendPort.required, false);
+  assert.equal(backendPort.secret, false);
+  assert.deepEqual(agent.services, [{ name: "proxy", protocol: "tcp", proxyProtocol: "v2", containerPort: 10443, hostPortField: "backend_port" }]);
   const manager = agent.runtime.nativeServices.services.find(service => service.name === "node").process;
   assert.deepEqual(manager.credentials, { ca: "ca_pem" });
   const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
