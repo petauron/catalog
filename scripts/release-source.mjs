@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { nativeMirrorURL, senlunNativeMirrorURL, verifyNativeMirror, verifySenlunNativeMirror } from "./mirror-glivela-native.mjs";
+import { nativeMirrorURL, readDaylightMirror, senlunNativeMirrorURL, verifyNativeMirror, verifySenlunNativeMirror } from "./mirror-glivela-native.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const execute = (command, args, { maxBuffer = 8 * 1024 * 1024, timeout = 180000 } = {}) =>
@@ -21,6 +21,10 @@ export function artifactAppIds(rule) {
   return rule?.artifactApp ? [rule.artifactApp] : [];
 }
 
+export function releaseAppIds(rule) {
+  return [...(rule.imageApp ? [rule.imageApp] : []), ...artifactAppIds(rule)];
+}
+
 export function compareVersions(left, right) {
   if ([left, right].some(value => typeof value !== "string" || value.trim() !== value || !/^[0-9]/.test(value) || !semver.valid(value))) throw new Error("Unsupported noncanonical application version");
   return semver.compare(left, right);
@@ -29,10 +33,14 @@ export function compareVersions(left, right) {
 export function validateRequest(request, registry) {
   if (!request || Object.keys(request).sort().join(",") !== "application,runId,sha,tag" || !appIdPattern.test(request.application) || !commitPattern.test(request.sha) || !/^[1-9][0-9]{0,19}$/.test(request.runId) || !request.tag?.startsWith("v") || !versionPattern.test(request.tag.slice(1))) throw new Error("Invalid release notification");
   const rule = registry.sources?.[request.application];
-  if (registry.schemaVersion !== 1 || !rule || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rule.repository) || !/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(rule.workflow) || rule.branch !== "main" || !rule.publishJob || !/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(rule.image)) throw new Error("Application has no reviewed source policy");
+  if (registry.schemaVersion !== 1 || !rule || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rule.repository) || !/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(rule.workflow) || rule.branch !== "main" || !rule.publishJob) throw new Error("Application has no reviewed source policy");
   const artifactApps = artifactAppIds(rule);
-  if (!appIdPattern.test(rule.imageApp ?? "") || !rule.imageName || !rule.artifactName || artifactApps.length === 0 || artifactApps.some(id => !appIdPattern.test(id))) throw new Error("Application has invalid recipe mapping policy");
   if (request.tag.includes("-") && rule.allowPrerelease !== true) throw new Error("Prerelease is not permitted by source policy");
+  if (rule.archivePrefix === "daylight") {
+    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "caddy" || artifactApps.join(",") !== "daylight,daylight-https") throw new Error("Invalid Daylight source policy");
+    return rule;
+  }
+  if (!/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(rule.image) || !appIdPattern.test(rule.imageApp ?? "") || !rule.imageName || !rule.artifactName || artifactApps.length === 0 || artifactApps.some(id => !appIdPattern.test(id))) throw new Error("Application has invalid recipe mapping policy");
   if (rule.recovery && (!/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(rule.recovery.ciWorkflow) || !rule.recovery.ciJob || !rule.recovery.verifyJob)) throw new Error("Invalid recovery source policy");
   if (rule.ciWorkflow && (!/^\.github\/workflows\/[a-zA-Z0-9_-]+\.yml$/.test(rule.ciWorkflow) || (rule.ciJob !== undefined && !rule.ciJob))) throw new Error("Invalid source CI policy");
   if (rule.nativeMirror === true) {
@@ -181,6 +189,73 @@ export function resolveGlivelaUIRevision(version, rule, runCommand = execute) {
   return sha;
 }
 
+export function readDaylightPage(location, run = execute) {
+  const members = ["CADDY-README.md", "LICENSE", "README.md", "caddy", "daylight", "examples/site.json", "site/index.html"];
+  const entries = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
+  if (!isDeepStrictEqual(entries, members)) throw new Error("Shared website requires the exact reviewed archive members");
+  const content = run("tar", ["-xOzf", location, "site/index.html"], { timeout: 30000 });
+  if (!content.length) throw new Error("Shared website page is empty");
+  new TextDecoder("utf-8", { fatal: true }).decode(content);
+  return content;
+}
+
+async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand }) {
+  const version = request.tag.slice(1);
+  if (run.head_branch !== rule.branch || release.target_commitish !== request.sha || release.author?.login !== "github-actions[bot]") throw new Error("Daylight release is not from its checked main workflow");
+
+  // Daylight runs CI on pull requests. The release uses the exact merged PR's
+  // head, which is usually different from the protected-main squash commit.
+  const merged = pages(`commits/${request.sha}/pulls?per_page=100`).flat().filter(pr =>
+    pr.merged_at && pr.merge_commit_sha === request.sha && pr.base?.ref === rule.branch &&
+    pr.base?.repo?.full_name === rule.repository && pr.head?.repo?.full_name === rule.repository);
+  const head = merged[0]?.head?.sha;
+  if (merged.length !== 1 || !commitPattern.test(head ?? "")) throw new Error("Daylight release must identify exactly one merged pull request");
+  const ciPath = ".github/workflows/ci.yml";
+  const ciRuns = pages(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`).flatMap(page => page.workflow_runs ?? []);
+  const ci = ciRuns.sort((a, b) => b.run_number - a.run_number)[0];
+  if (!ci || ci.head_sha !== head || ci.path !== ciPath || ci.event !== "pull_request" || ci.repository?.full_name !== rule.repository || ci.head_repository?.full_name !== rule.repository || !/^[1-9][0-9]*$/.test(String(ci.id)) || ci.status !== "completed" || ci.conclusion !== "success") throw new Error("Daylight release pull request has no successful exact-head CI");
+  const gates = pages(`actions/runs/${ci.id}/jobs?filter=latest&per_page=100`).flatMap(page => page.jobs ?? []).filter(job => job.name === "verify");
+  if (gates.length !== 1 || gates[0].status !== "completed" || gates[0].conclusion !== "success") throw new Error("Daylight release pull request did not pass its required CI gate");
+
+  const manifest = JSON.parse(readSourceFile(api, ".release-please-manifest.json", request.sha));
+  const caddy = JSON.parse(readSourceFile(api, "release/caddy.json", request.sha));
+  if (manifest["."] !== version || readSourceFile(api, "version.txt", request.sha).trim() !== version) throw new Error("Daylight release version differs from checked source");
+  const architectures = ["amd64", "arm64"];
+  const names = architectures.map(arch => `daylight-${request.tag}-linux-${arch}.tar.gz`);
+  if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [...names, "SHA256SUMS", "release.json"].sort())) throw new Error("Unexpected Daylight release inventory");
+  const asset = (name, limit) => {
+    const item = release.assets.find(entry => entry.name === name);
+    const expectedURL = `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`;
+    if (item.state !== "uploaded" || item.browser_download_url !== expectedURL || !Number.isSafeInteger(item.id) || item.id < 1 || !Number.isSafeInteger(item.size) || item.size < 1 || item.size > limit || !/^sha256:[a-f0-9]{64}$/.test(item.digest ?? "")) throw new Error("Invalid Daylight release asset");
+    return item;
+  };
+  const metadata = name => {
+    const item = asset(name, 65536);
+    const bytes = runCommand("gh", ["api", "--header", "Accept: application/octet-stream", `repos/${rule.repository}/releases/assets/${item.id}`], { maxBuffer: 65536 });
+    if (bytes.length !== item.size || `sha256:${sha256(bytes)}` !== item.digest) throw new Error("Daylight release metadata digest mismatch");
+    return bytes;
+  };
+  const inventory = JSON.parse(metadata("release.json"));
+  const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
+  if (inventory.version !== version || inventory.caddy !== caddy.version || !isDeepStrictEqual(Object.keys(inventory.archives ?? {}).sort(), names) || sums.size !== names.length) throw new Error("Daylight release metadata differs from checked source or archive inventory");
+  const sourcePage = runCommand("gh", ["api", "--header", "Accept: application/vnd.github.raw+json", `repos/${rule.repository}/contents/site/index.html?ref=${request.sha}`]);
+
+  mkdirSync(work, { mode: 0o700 });
+  const artifacts = [];
+  for (const [index, architecture] of architectures.entries()) {
+    const name = names[index];
+    const item = asset(name, 64 * 1024 * 1024);
+    const digest = sums.get(name);
+    if (!digest || digest !== inventory.archives[name] || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
+    const { url, bytes } = await readDaylightMirror(version, architecture, digest, item.size);
+    const location = path.join(work, name);
+    writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
+    if (!readDaylightPage(location, runCommand).equals(sourcePage)) throw new Error("Daylight mirror page differs from the checked source");
+    artifacts.push({ name: rule.artifactName, operatingSystem: "linux", architecture, url, sha256: digest });
+  }
+  return { request, version, artifacts };
+}
+
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {
   const version = request.tag.slice(1);
   if (run.event !== "push") throw new Error("Glivela release must come from a protected-main push run");
@@ -276,6 +351,9 @@ export async function verifyRelease(request, registry, work, runCommand = execut
     ...(recovery ? { signerComparison: api(`compare/${run.head_sha}...${rule.branch}`), sourceToSigner: api(`compare/${request.sha}...${run.head_sha}`) } : {}),
   });
   const sourceRef = releaseSourceRef(request, rule, run);
+  if (rule.archivePrefix === "daylight") {
+    return verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand });
+  }
   if (rule.archivePrefix === "glivela" && rule.nativeMirror === true) {
     return verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror: options.verifyMirror, verifyMirrorFn: options.verifyMirrorFn });
   }
@@ -365,9 +443,8 @@ export function verifyAgentRelease(verified, rule, runCommand = execute) {
 
 export function applyRelease(catalog, verified, rule) {
   const next = structuredClone(catalog);
-  const artifactIds = artifactAppIds(rule);
   const hasIndependentAgent = Boolean(rule.agentVersionFile || rule.artifactApp);
-  for (const id of [rule.imageApp, ...artifactIds]) {
+  for (const id of releaseAppIds(rule)) {
     const app = next.apps.find(item => item.id === id);
     if (!app) throw new Error("Release policy references an unregistered recipe");
     const isIndependentAgent = hasIndependentAgent && id === rule.artifactApp;

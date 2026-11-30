@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { compareVersions, execute } from "./release-source.mjs";
+import { compareVersions, readDaylightPage } from "./release-source.mjs";
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 try {
@@ -17,7 +17,6 @@ try {
   if (statSync(metadataPath).size > 65536) throw new Error("Release inventory is oversized");
   const release = JSON.parse(readFileSync(metadataPath));
   if (release.version !== version || typeof release.archives !== "object") throw new Error("Release identity differs from the requested version");
-  const members = ["CADDY-README.md", "LICENSE", "README.md", "caddy", "daylight", "examples/site.json", "site/index.html"].sort();
   const digests = {};
   let page;
   for (const arch of ["amd64", "arm64"]) {
@@ -26,10 +25,8 @@ try {
     if (statSync(file).size > 64 * 1024 * 1024 || !/^[a-f0-9]{64}$/.test(release.archives[name] ?? "")) throw new Error("Archive is unavailable or oversized");
     const digest = sha256(readFileSync(file));
     if (digest !== release.archives[name]) throw new Error("Archive differs from the verified inventory");
-    const entries = execFileSync("tar", ["-tzf", file], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
-    if (JSON.stringify(entries) !== JSON.stringify(members)) throw new Error("Shared website requires the exact reviewed archive members");
-    const content = execute("tar", ["-xOzf", file, "site/index.html"], { timeout: 30000 });
-    if (!content.length || content.toString().includes("\uFFFD") || (page && !page.equals(content))) throw new Error("Both architectures must deliver the same nonempty UTF-8 page");
+    const content = readDaylightPage(file);
+    if (page && !page.equals(content)) throw new Error("Both architectures must deliver the same nonempty UTF-8 page");
     page = content;
     digests[arch] = digest;
   }

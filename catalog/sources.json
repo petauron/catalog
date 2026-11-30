@@ -66,6 +66,18 @@
           "arm64": "34364466812357fe021a8647cb433c8006b0360e3b690ecda470a979a2601031"
         }
       }
+    },
+    "daylight": {
+      "repository": "petauron/daylight",
+      "workflow": ".github/workflows/release.yml",
+      "publishJob": "publish",
+      "branch": "main",
+      "autoPublish": {
+        "enabled": true
+      },
+      "artifactApps": ["daylight", "daylight-https"],
+      "artifactName": "caddy",
+      "archivePrefix": "daylight"
     }
   }
 }

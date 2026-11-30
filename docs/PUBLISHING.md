@@ -31,7 +31,7 @@ For automatic publication, an unprivileged `discover` job (running outside the
   payload; `discover` ignores `client_payload` and resolves all release identities from
   the reviewed registry and authenticated GitHub APIs.
 - Only sources with `autoPublish.enabled: true` are automatically published, subject to
-  their per-source `autoPublish.allowPrerelease` policy (`senlun` and `glivela`
+  their per-source `autoPublish.allowPrerelease` policy (`senlun`, `glivela`, and `daylight`
   auto-publish stable SemVer releases; prereleases and manual recoveries remain explicit
   `workflow_dispatch`).
 - When a `senlun` upstream commit advances the independent Agent version, `discover` waits
@@ -53,6 +53,12 @@ For automatic publication, an unprivileged `discover` job (running outside the
   asserts the freshly built UI bundles match the attested `runtime.json` SHA256 digests,
   and updates all four Glivela recipes (`meridian`, `glivela-entry`, `glivela-node`,
   `glivela-dual`) together.
+- Daylight's release workflow delivers both archives directly to its public R2
+  prefix. Catalog verifies the protected main push, successful publishing job
+  and exact merged PR head CI. It compares the release inventory and checksums
+  with the public archives, then checks that both archives contain the HTML
+  from the released commit. The same signed revision updates `daylight` and
+  `daylight-https` while preserving their shared Caddy configuration.
 - When both verified native artifacts declare `nodeHost: "v1"`, the publisher
   adds or updates `glivela-host` alongside them. The new installation needs a
   controller address, network interface and CA. Role enrollments are supplied
@@ -63,8 +69,9 @@ For automatic publication, an unprivileged `discover` job (running outside the
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable
   `CATALOG_AUTOPUBLISH_DISABLED=true` pauses all automatic runs without affecting manual
   `workflow_dispatch`.
-- `publish` still independently re-verifies every request through `catalog-plan.mjs`,
-  SLSA attestations and `catalog-check --artifacts` before entering `catalog-signing`.
+- `publish` independently re-verifies every request through `catalog-plan.mjs`
+  and `catalog-check --artifacts` before signing. Senlun and Glivela also require
+  SLSA attestations.
 - Reviewed recipe changes (`kind=reviewed`) remain manual by default
   (`autoPublishReviewed: false`).
 
@@ -75,19 +82,21 @@ The completed schema 3 publisher cutover is recorded in `catalog/migration.json`
 workflow run and public signed revision before claiming publication. `kind=reviewed`
 handles a reviewed recipe change.
 
-`catalog/sources.json` is the reviewed source registry. Senlun is the first
-registered source, including its Alpha releases. The publisher derives its repository,
-workflow, image repository and attachment names from that registry, not request
-URLs or checksums. It independently checks:
+`catalog/sources.json` is the reviewed source registry. The publisher derives
+repository, workflow and attachment identities from the registry. For sources
+with OCI images, it also derives the image repository there. The publisher
+independently checks:
 
 - The exact tag commit belongs to protected source `main`; the identified release
   run and its publishing job succeeded. Manual recovery requires an explicit
   reviewed `recovery` policy and the additional checks below.
 - Both public native archives match their release inventory and `SHA256SUMS`.
-  GitHub attestations must match the repository, release workflow, authenticated
-  execution ref and exact workflow commit, with GitHub-hosted runners.
-- The OCI index contains exactly one Linux amd64 and arm64 entry, is pinned by
-  its independently computed digest and passes the same attestation policy.
+  For Senlun and Glivela, GitHub attestations must match the repository,
+  release workflow, authenticated execution ref and exact workflow commit, with
+  GitHub-hosted runners.
+- For Senlun and Glivela, the OCI index contains exactly one Linux amd64 and
+  arm64 entry, is pinned by its independently computed digest and passes the
+  same attestation policy.
 - The pinned deployed Vastora schema 3 `catalog-check --artifacts` then independently validates both OCI platform
   configs and declared native archive members / ELF headers. No downloaded
   application binary or archive script is executed.
