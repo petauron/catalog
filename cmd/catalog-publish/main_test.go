@@ -128,6 +128,28 @@ func TestPublisherCLIProducesIndependentlyVerifiedUpgradeAndRetainsHistory(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, app := range value.Apps {
+		if app.ID != "glivela" {
+			continue
+		}
+		scriptName, err := catalog.OfficialUITargetName(app.ID, app.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		styleName, err := catalog.OfficialUIStylesheetTargetName(app.ID, app.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uiScript := filepath.Join(directory, scriptName)
+		uiStyle := filepath.Join(directory, styleName)
+		if err := os.WriteFile(uiScript, []byte("export const glivela = true;\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(uiStyle, []byte(".glivela{}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--ui-bundle", uiScript, "--ui-style", uiStyle)
+	}
 	input := filepath.Join(directory, "catalog.json")
 	writeCatalog := func() {
 		t.Helper()
