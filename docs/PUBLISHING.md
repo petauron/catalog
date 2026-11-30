@@ -62,10 +62,10 @@ For automatic publication, an unprivileged `discover` job (running outside the
   both recipes declare the complete file inventory and require the Agent's
   `shared-caddy-files` capability.
 - When both verified native artifacts declare `nodeHost: "v1"`, the publisher
-  adds or updates `glivela-host` alongside them. The new installation needs a
+  adds or updates `glivela-agent` alongside them. The new installation needs a
   controller address, network interface and CA. Role enrollments are supplied
   separately after installation. Later publications carry forward the signed
-  host recipe and its immutable coordinates.
+  agent recipe and its immutable coordinates.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable

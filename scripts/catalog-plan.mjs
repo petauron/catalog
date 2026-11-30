@@ -66,9 +66,9 @@ export function mergeReviewedRecipes(reviewed, active) {
   }
   // The unified recipe is materialized only from an attested, supporting
   // Glivela release. Carry it forward on unrelated catalog publications.
-  const glivelaHost = active?.apps.find(app => app.id === "glivela-host");
-  if (glivelaHost && !next.apps.some(app => app.id === glivelaHost.id)) {
-    next.apps.push(structuredClone(glivelaHost));
+  const glivelaAgent = active?.apps.find(app => app.id === "glivela-agent");
+  if (glivelaAgent && !next.apps.some(app => app.id === glivelaAgent.id)) {
+    next.apps.push(structuredClone(glivelaAgent));
   }
   return next;
 }

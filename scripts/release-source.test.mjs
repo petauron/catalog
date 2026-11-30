@@ -546,11 +546,11 @@ test("unified Glivela recipe is materialized only from attested supporting bundl
   const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   const rule = registry.sources.glivela;
   const active = applyRelease(reviewed, verified, rule);
-  const host = active.apps.find(app => app.id === "glivela-host");
-  assert.ok(host);
-  assert.equal(host.version, verified.version);
-  assert.deepEqual(host.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem"]);
-  const manager = host.runtime.nativeServices.services.find(service => service.name === "node").process;
+  const agent = active.apps.find(app => app.id === "glivela-agent");
+  assert.ok(agent);
+  assert.equal(agent.version, verified.version);
+  assert.deepEqual(agent.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem"]);
+  const manager = agent.runtime.nativeServices.services.find(service => service.name === "node").process;
   assert.deepEqual(manager.credentials, { ca: "ca_pem" });
   const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
   assert.equal(bootstrap.mode.literal, "node-host");
@@ -558,7 +558,10 @@ test("unified Glivela recipe is materialized only from attested supporting bundl
     assert.equal(role.certificate, undefined);
     assert.equal(role.key, undefined);
   }
-  assert.deepEqual(mergeReviewedRecipes(reviewed, active).apps.find(app => app.id === host.id), host);
+  assert.deepEqual(mergeReviewedRecipes(reviewed, active).apps.find(app => app.id === agent.id), agent);
+  const withRetiredHost = structuredClone(active);
+  withRetiredHost.apps.push({ ...structuredClone(agent), id: "glivela-host" });
+  assert.equal(mergeReviewedRecipes(reviewed, withRetiredHost).apps.find(app => app.id === "glivela-host"), undefined);
   assert.deepEqual(applyRelease(active, verified, rule), active);
   assert.throws(() => applyRelease(active, { ...verified, nodeHost: undefined }, rule), /cannot use a release/);
 });
