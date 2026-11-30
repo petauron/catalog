@@ -104,7 +104,7 @@ try {
     for (const architecture of ["amd64","arm64"]) await verifyNativeMirror(version,architecture,digests[architecture],nativeBundles[architecture].length);
     const catalogPath = "catalog/catalog.json";
     const catalog = JSON.parse(readFileSync(catalogPath));
-    const apps = ["glivela", "glivela-entry", "glivela-node", "glivela-dual"].map(id => catalog.apps.find(app => app.id === id));
+    const apps = ["glivela", "glivela-agent"].map(id => catalog.apps.find(app => app.id === id));
     if (apps.some(app => !app) || new Set(apps.map(app => app.version)).size !== 1) throw new Error("Reviewed Glivela recipes do not have one version");
     const oldVersion = apps[0].version;
     if (compareVersions(version, oldVersion) <= 0) throw new Error("Only a newer release can prepare a catalog update");

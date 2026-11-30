@@ -108,19 +108,19 @@ test("disabled production never contacts GitHub or creates a signing plan", asyn
 test("production recipes use schema 4 and reviewed runtime declarations", () => {
   const recipe = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   assert.equal(recipe.schemaVersion, 4);
-  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https", "daylight-https"].includes(app.id)));
+  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https", "daylight-https", "glivela-entry", "glivela-node", "glivela-dual"].includes(app.id)));
   for (const app of recipe.apps) {
     assert.ok(app.packageRevision > 0);
-    const glivela = ["glivela-entry", "glivela-node", "glivela-dual"].includes(app.id);
+    const glivela = app.id === "glivela-agent";
     const daylight = app.id === "daylight";
     const senlunAgent = app.id === "senlun-agent";
     assert.equal(app.runtime?.version, glivela || daylight || senlunAgent ? 2 : 1);
-    const portable = ["glivela-entry", "senlun-agent", "daylight"].includes(app.id);
+    const portable = ["glivela-agent", "senlun-agent", "daylight"].includes(app.id);
     if (glivela || daylight || senlunAgent) assert.equal(app.runtime.kind, portable ? "native" : "systemd");
     if (glivela) {
-      assert.equal(app.runtime.kind, portable ? "native" : "systemd");
+      assert.equal(app.runtime.kind, "native");
       assert.equal(app.runtime.nativeServices.namespace, "glivela");
-      assert.deepEqual(app.runtime.nativeServices.services.map(service => service.name), app.id === "glivela-dual" ? ["node", "entry-xray", "landing-xray"] : ["node", "xray", "companion-xray"]);
+      assert.deepEqual(app.runtime.nativeServices.services.map(service => service.name), ["node", "entry-xray", "landing-xray"]);
     }
   }
   const plan = readFileSync(new URL("./catalog-plan.mjs", import.meta.url), "utf8");

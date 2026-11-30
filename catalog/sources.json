@@ -48,9 +48,7 @@
       "imageApp": "glivela",
       "imageName": "controller",
       "artifactApps": [
-        "glivela-entry",
-        "glivela-node",
-        "glivela-dual"
+        "glivela-agent"
       ],
       "artifactName": "bundle",
       "nativeMirror": true,
