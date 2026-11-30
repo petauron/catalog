@@ -154,15 +154,26 @@ func fetchOfficial(ctx context.Context, origin, channel string, bootstrapRoot []
 		return result, err
 	}
 	uiBundles := make(map[string][]byte)
+	uiApps := 0
 	for _, app := range value.Apps {
-		script, err := OfficialUITargetName(app.ID, app.Version)
-		if err != nil {
+		if !isOfficialUIAppID(app.ID) {
 			continue
 		}
-		style, _ := OfficialUIStylesheetTargetName(app.ID, app.Version)
+		uiApps++
+		if uiApps > 1 {
+			return result, errors.New("catalog: conflicting official UI identities")
+		}
+		script, err := OfficialUITargetName(app.ID, app.Version)
+		if err != nil {
+			return result, err
+		}
+		style, err := OfficialUIStylesheetTargetName(app.ID, app.Version)
+		if err != nil {
+			return result, err
+		}
 		_, scriptPresent := tuf.GetTopLevelTargets()[script]
 		_, stylePresent := tuf.GetTopLevelTargets()[style]
-		if scriptPresent != stylePresent {
+		if scriptPresent != stylePresent || (app.ID == "glivela" && !scriptPresent) {
 			return result, errors.New("catalog: incomplete official UI targets")
 		}
 		for _, name := range []string{script, style} {

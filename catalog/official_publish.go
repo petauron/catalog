@@ -90,17 +90,28 @@ func buildOfficialRepository(rootBytes, targetBytes []byte, uiBundles map[string
 	targets.Signed.Version = version
 	targets.Signed.Targets[channel+".json"] = target
 	allowedUI := make(map[string]struct{})
+	uiApps := 0
 	for _, app := range apps {
-		script, err := OfficialUITargetName(app.ID, app.Version)
-		if err != nil {
+		if !isOfficialUIAppID(app.ID) {
 			continue
 		}
-		style, _ := OfficialUIStylesheetTargetName(app.ID, app.Version)
+		uiApps++
+		if uiApps > 1 {
+			return nil, errors.New("catalog: conflicting official UI identities")
+		}
+		script, err := OfficialUITargetName(app.ID, app.Version)
+		if err != nil {
+			return nil, err
+		}
+		style, err := OfficialUIStylesheetTargetName(app.ID, app.Version)
+		if err != nil {
+			return nil, err
+		}
 		allowedUI[script] = struct{}{}
 		allowedUI[style] = struct{}{}
 		_, scriptPresent := uiBundles[script]
 		_, stylePresent := uiBundles[style]
-		if scriptPresent != stylePresent {
+		if scriptPresent != stylePresent || (app.ID == "glivela" && !scriptPresent) {
 			return nil, fmt.Errorf("catalog: incomplete official UI bundle for %q", app.ID)
 		}
 	}

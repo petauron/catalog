@@ -37,8 +37,8 @@ func run(args []string) error {
 	channel := f.String("channel", "stable", "catalog channel")
 	revision := f.Uint64("revision", 0, "strictly increasing publication revision")
 	output := f.String("output", "", "new output directory; must not exist")
-	uiBundlePath := f.String("ui-bundle", "", "reviewed Meridian UI script")
-	uiStylePath := f.String("ui-style", "", "reviewed Meridian UI stylesheet")
+	uiBundlePath := f.String("ui-bundle", "", "reviewed official UI script")
+	uiStylePath := f.String("ui-style", "", "reviewed official UI stylesheet")
 	customPath := f.String("target-custom", "", "reviewed target custom metadata")
 	keyFiles := map[string]*string{}
 	for _, role := range []string{"targets", "snapshot", "timestamp"} {
@@ -133,18 +133,29 @@ func run(args []string) error {
 	}
 	var uiBundles map[string][]byte
 	if *uiBundlePath != "" {
+		matchedUI := 0
 		for _, app := range apps {
-			if app.ID != "meridian" {
+			if app.ID != "meridian" && app.ID != "glivela" {
 				continue
+			}
+			matchedUI++
+			if matchedUI > 1 {
+				return errors.New("catalog-publish: conflicting official UI identities in catalog")
 			}
 			script, err := catalog.OfficialUITargetName(app.ID, app.Version)
 			if err != nil {
 				return err
 			}
-			style, _ := catalog.OfficialUIStylesheetTargetName(app.ID, app.Version)
+			style, err := catalog.OfficialUIStylesheetTargetName(app.ID, app.Version)
+			if err != nil {
+				return err
+			}
 			if filepath.Base(*uiBundlePath) != script || filepath.Base(*uiStylePath) != style {
 				return errors.New("catalog-publish: reviewed UI version differs from catalog")
 			}
+		}
+		if matchedUI != 1 {
+			return errors.New("catalog-publish: reviewed UI requires a supported official UI app in catalog")
 		}
 		uiBundles = make(map[string][]byte, 2)
 		for _, path := range []string{*uiBundlePath, *uiStylePath} {
