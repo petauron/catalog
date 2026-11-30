@@ -304,9 +304,9 @@ export function reconcileCatalog(env = process.env, run = execute) {
   for (const [application, rule] of Object.entries(registry.sources ?? {})) {
     if (rule?.autoPublish?.enabled !== true) continue;
     const apps = releaseAppIds(rule).map(id => active.apps.find(app => app.id === id));
-    if (apps.length < 2 || apps.some(app => !app)) continue;
+    if (apps.length === 0 || (rule.imageApp && apps.length < 2) || apps.some(app => !app)) continue;
     // The image application anchors image-bearing releases. Daylight advances
-    // both of its archive-based recipes from a single release.
+    // its archive-based recipe from a single release.
     const activeVersion = rule.imageApp ? apps[0].version : apps.map(app => app.version).sort(compareVersions)[0];
 
     const upstreamApi = endpoint => JSON.parse(run("gh", ["api", `repos/${rule.repository}/${endpoint}`]));

@@ -53,7 +53,7 @@ Choose `daylight` behind an existing gateway, or `daylight-https` for a host wit
 
 The former `static-site` recipes used Caddy 2.11.4 as their application version. They are separate old applications, not earlier Daylight versions. Install Daylight alongside the old origin, check its page/health, then hand over only the website's normal gateway publication or direct listener. Do not bypass version checks or rewrite installed versions. Keep the old instance and certificate state available for rollback until acceptance; retire the old application through Vastora only after the new public site and existing proxy paths are confirmed. Do not rebuild DNS, credentials, accounts, subscriptions or traffic ledgers as part of a website handover.
 
-The former `static-site` and `static-site-https` recipes have been removed from the active reviewed catalog (`catalog/catalog.json`) now that handover to Daylight is complete; their historical signed manifest digests remain preserved in the immutable publication ledger. The deployment reference below is retained for historical context only.
+The former `static-site`, `static-site-https`, and `daylight-https` recipes have been removed from the active reviewed catalog (`catalog/catalog.json`) now that handover to `daylight` is complete; their historical signed manifest digests remain preserved in the immutable publication ledger. The deployment reference below is retained for historical context only.
 
 ## Previous Caddy-only deployment reference
 

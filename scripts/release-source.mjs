@@ -37,7 +37,7 @@ export function validateRequest(request, registry) {
   const artifactApps = artifactAppIds(rule);
   if (request.tag.includes("-") && rule.allowPrerelease !== true) throw new Error("Prerelease is not permitted by source policy");
   if (rule.archivePrefix === "daylight") {
-    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "caddy" || artifactApps.join(",") !== "daylight,daylight-https") throw new Error("Invalid Daylight source policy");
+    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "caddy" || artifactApps.join(",") !== "daylight") throw new Error("Invalid Daylight source policy");
     return rule;
   }
   if (!/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(rule.image) || !appIdPattern.test(rule.imageApp ?? "") || !rule.imageName || !rule.artifactName || artifactApps.length === 0 || artifactApps.some(id => !appIdPattern.test(id))) throw new Error("Application has invalid recipe mapping policy");
