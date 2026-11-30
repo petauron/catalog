@@ -189,14 +189,79 @@ export function resolveGlivelaUIRevision(version, rule, runCommand = execute) {
   return sha;
 }
 
+const daylightBaseMembers = ["CADDY-README.md", "LICENSE", "README.md", "caddy", "daylight", "examples/site.json"];
+
 export function readDaylightPage(location, run = execute) {
-  const members = ["CADDY-README.md", "LICENSE", "README.md", "caddy", "daylight", "examples/site.json", "site/index.html"];
+  const members = [...daylightBaseMembers, "site/index.html"];
   const entries = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
   if (!isDeepStrictEqual(entries, members)) throw new Error("Shared website requires the exact reviewed archive members");
   const content = run("tar", ["-xOzf", location, "site/index.html"], { timeout: 30000 });
   if (!content.length) throw new Error("Shared website page is empty");
   new TextDecoder("utf-8", { fatal: true }).decode(content);
   return content;
+}
+
+const daylightFilePattern = /^site\/(?:(?:en\/)?[a-z0-9][a-z0-9-]*\.html|assets\/[a-z0-9][a-z0-9-]*\.(?:css|js|jpg))$/;
+const daylightFilesCapability = "shared-caddy-files";
+
+function daylightSourceTree(api, sha) {
+  const root = api(`git/commits/${sha}`).tree?.sha;
+  if (!commitPattern.test(root ?? "")) throw new Error("Daylight source tree is unavailable");
+  const result = api(`git/trees/${root}?recursive=1`);
+  if (result.truncated !== false || !Array.isArray(result.tree)) throw new Error("Daylight source tree is incomplete");
+  const entries = result.tree.filter(entry => entry.path.startsWith("site/") && entry.type !== "tree");
+  if (entries.length < 1 || entries.length > 122 || entries.some(entry =>
+    !daylightFilePattern.test(entry.path) || entry.type !== "blob" || entry.mode !== "100644" ||
+    !commitPattern.test(entry.sha ?? "") || !Number.isSafeInteger(entry.size) || entry.size < 1 ||
+    entry.size > 128 * 1024 * 1024
+  )) throw new Error("Daylight source contains unreviewed website files");
+  const source = Object.fromEntries(entries.map(entry => [entry.path, { sha: entry.sha, size: entry.size }]));
+  const required = entries.length === 1
+    ? ["site/index.html"]
+    : ["site/index.html", "site/en/index.html", "site/assets/club.css", "site/assets/club.js"];
+  if (Object.keys(source).length !== entries.length || required.some(name => !Object.hasOwn(source, name))) throw new Error("Daylight source has an incomplete website");
+  return source;
+}
+
+function verifyDaylightArchive(location, siteTree, run) {
+  const entries = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n");
+  const names = Object.keys(siteTree);
+  if (!isDeepStrictEqual([...entries].sort(), [...daylightBaseMembers, ...names].sort())) throw new Error("Unexpected Daylight archive members");
+
+  // tar writes one concatenated stream in archive order. Split at the checked
+  // blob lengths to compare all static files in one decompression pass.
+  const siteEntries = entries.filter(name => Object.hasOwn(siteTree, name));
+  const total = siteEntries.reduce((size, name) => size + siteTree[name].size, 0);
+  if (total > 128 * 1024 * 1024) throw new Error("Daylight archive exceeds the native member budget");
+  const bytes = run("tar", ["-xOzf", location, ...siteEntries], { maxBuffer: total, timeout: 30000 });
+  if (bytes.length !== total) throw new Error("Daylight archive size differs from checked source");
+  let offset = 0;
+  for (const name of siteEntries) {
+    const { sha, size } = siteTree[name];
+    const content = bytes.subarray(offset, offset + size);
+    const blob = createHash("sha1").update(`blob ${size}\0`).update(content).digest("hex");
+    if (blob !== sha) throw new Error(`Daylight archive file differs from checked source: ${name}`);
+    if (name.endsWith(".html")) new TextDecoder("utf-8", { fatal: true }).decode(content);
+    offset += size;
+  }
+}
+
+// Keep the exact signed artifact allowlist when reviewed coordinates lag a
+// published multi-page Daylight release, including the old-agent upgrade gate.
+export function updateDaylightSiteRecipe(app, siteFiles) {
+  const runtime = app.runtime;
+  const services = runtime?.nativeServices?.services;
+  const service = services?.[0];
+  if (services?.length !== 1 || service.name !== "web" || service.start !== "manual" ||
+    service.process?.artifact !== "caddy" || service.process.executable !== "daylight" ||
+    !runtime.requiredCapabilities?.includes("shared-caddy")) throw new Error("Daylight website recipe identity changed");
+  if (siteFiles.length < 2 || siteFiles.length > 122 ||
+    new Set(siteFiles).size !== siteFiles.length || siteFiles.some(name => !daylightFilePattern.test(name))) throw new Error("Invalid verified Daylight archive members");
+  service.process.files = [
+    ...service.process.files.filter(file => !file.path.startsWith("site/")),
+    ...[...siteFiles].sort().map(name => ({ path: name })),
+  ];
+  if (!runtime.requiredCapabilities.includes(daylightFilesCapability)) runtime.requiredCapabilities.push(daylightFilesCapability);
 }
 
 async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand }) {
@@ -238,7 +303,7 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   const inventory = JSON.parse(metadata("release.json"));
   const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
   if (inventory.version !== version || inventory.caddy !== caddy.version || !isDeepStrictEqual(Object.keys(inventory.archives ?? {}).sort(), names) || sums.size !== names.length) throw new Error("Daylight release metadata differs from checked source or archive inventory");
-  const sourcePage = runCommand("gh", ["api", "--header", "Accept: application/vnd.github.raw+json", `repos/${rule.repository}/contents/site/index.html?ref=${request.sha}`]);
+  const siteTree = daylightSourceTree(api, request.sha);
 
   mkdirSync(work, { mode: 0o700 });
   const artifacts = [];
@@ -250,10 +315,10 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
     const { url, bytes } = await readDaylightMirror(version, architecture, digest, item.size);
     const location = path.join(work, name);
     writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
-    if (!readDaylightPage(location, runCommand).equals(sourcePage)) throw new Error("Daylight mirror page differs from the checked source");
+    verifyDaylightArchive(location, siteTree, runCommand);
     artifacts.push({ name: rule.artifactName, operatingSystem: "linux", architecture, url, sha256: digest });
   }
-  return { request, version, artifacts };
+  return { request, version, artifacts, siteFiles: Object.keys(siteTree) };
 }
 
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {
@@ -467,6 +532,7 @@ export function applyRelease(catalog, verified, rule) {
       });
     }
     if (rule.runtimeBrand === "senlun" && app.runtime) migrateSenlunRecipe(app, id === rule.imageApp);
+    if (rule.archivePrefix === "daylight" && verified.siteFiles?.length > 1) updateDaylightSiteRecipe(app, verified.siteFiles);
     if (original.version === app.version && JSON.stringify(original) !== JSON.stringify(app)) throw new Error("Published application identity is immutable");
   }
   if (rule.independentUI && rule.repository === "petauron/glivela") {

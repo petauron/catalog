@@ -56,9 +56,11 @@ For automatic publication, an unprivileged `discover` job (running outside the
 - Daylight's release workflow delivers both archives directly to its public R2
   prefix. Catalog verifies the protected main push, successful publishing job
   and exact merged PR head CI. It compares the release inventory and checksums
-  with the public archives, then checks that both archives contain the HTML
-  from the released commit. The same signed revision updates `daylight` and
-  `daylight-https` while preserving their shared Caddy configuration.
+  with the public archives, then checks every static file against the released
+  Git tree. The same signed revision updates `daylight` and `daylight-https`
+  while preserving their shared Caddy configuration. For a multi-page archive,
+  both recipes declare the complete file inventory and require the Agent's
+  `shared-caddy-files` capability.
 - When both verified native artifacts declare `nodeHost: "v1"`, the publisher
   adds or updates `glivela-host` alongside them. The new installation needs a
   controller address, network interface and CA. Role enrollments are supplied
