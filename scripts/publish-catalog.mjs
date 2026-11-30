@@ -112,7 +112,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository ?? "") || !work || !rootDirectory || !binDirectory || !catalog) throw new Error("Invalid publication configuration");
   if (Boolean(uiBundle) !== Boolean(uiStyle)) throw new Error("Official UI script and stylesheet must be supplied together");
   if (uiBundle) {
-    const glivela = JSON.parse(readFileSync(catalog)).apps?.find(app => app.id === "meridian");
+    const glivela = JSON.parse(readFileSync(catalog)).apps?.find(app => app.id === "glivela" || app.id === "meridian");
     const version = glivela?.version ?? "";
     if (!semver.valid(version)) throw new Error("Invalid reviewed Glivela version");
     const brand = semver.lte(version, "0.1.0-alpha.21") ? "meridian" : "glivela";

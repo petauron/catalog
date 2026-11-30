@@ -6,7 +6,7 @@ import { mergeReviewedRecipes } from "./catalog-plan.mjs";
 
 const recipe = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
 const products = [
-  ["meridian", "Glivela", "Glivela", "bf2989a1f445e1fbed1d8cb347a0de4a69be1c7d85f538a1c73417a55aae5449"],
+  ["glivela", "Glivela", "Glivela", "6d19e5cd23439f4697e57eec14c12a3d75124b562544869e3555392c81d85789"],
   ["senlun", "Senlun", "Senlun", "228c5818adbf51da6cc9825d84e523b913c19f0f5d57e730fe46e6f95f599133"],
   ["senlun-agent", "Senlun Agent", "Senlun 探针", "ecf0cc8a5ef6c2899433479213d6ab2ce825ee07164f07cdda4b04a1c0098e78"],
 ];
@@ -15,7 +15,7 @@ test("reviewed product identities and release coordinates are pinned", () => {
   for (const [id, en, zh, machineDigest] of products) {
     const app = recipe.apps.find(item => item.id === id);
     assert.deepEqual(app.name, { en, "zh-CN": zh });
-    assert.equal(app.packageRevision, id === "senlun-agent" ? 10 : 5);
+    assert.equal(app.packageRevision, id === "senlun-agent" ? 10 : id === "glivela" ? 1 : 5);
     const identity = structuredClone(app);
     delete identity.name;
     delete identity.description;
@@ -25,7 +25,7 @@ test("reviewed product identities and release coordinates are pinned", () => {
     // data path, user, config key, service, capability, image and artifact fields.
     assert.equal(sha256(JSON.stringify(identity)), machineDigest);
   }
-  assert.ok(!recipe.apps.some(app => ["glivela", "pulse", "pulse-agent", "senulun", "senulun-agent"].includes(app.id)));
+  assert.ok(!recipe.apps.some(app => ["meridian", "pulse", "pulse-agent", "senulun", "senulun-agent"].includes(app.id)));
 });
 
 test("brand metadata does not roll back a later published upstream version", () => {
@@ -33,7 +33,7 @@ test("brand metadata does not roll back a later published upstream version", () 
   for (const [id] of products) {
     const app = active.apps.find(item => item.id === id);
     app.version = "0.3.0";
-    app.packageRevision = id === "meridian" ? 1 : 4;
+    app.packageRevision = id === "glivela" ? 1 : 4;
     for (const image of app.images ?? []) image.reference = "accepted-image-digest";
     for (const artifact of app.artifacts ?? []) {
       artifact.url = "https://example.invalid/accepted-artifact";
@@ -45,7 +45,7 @@ test("brand metadata does not roll back a later published upstream version", () 
     const app = merged.apps.find(item => item.id === id);
     assert.equal(app.name.en, en);
     assert.equal(app.version, "0.3.0");
-    assert.equal(app.packageRevision, id === "senlun-agent" ? 10 : 5);
+    assert.equal(app.packageRevision, id === "senlun-agent" ? 10 : id === "glivela" ? 1 : 5);
     for (const image of app.images ?? []) assert.equal(image.reference, "accepted-image-digest");
     for (const artifact of app.artifacts ?? []) {
       assert.equal(artifact.url, "https://example.invalid/accepted-artifact");

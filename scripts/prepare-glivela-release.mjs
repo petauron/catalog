@@ -104,7 +104,7 @@ try {
     for (const architecture of ["amd64","arm64"]) await verifyNativeMirror(version,architecture,digests[architecture],nativeBundles[architecture].length);
     const catalogPath = "catalog/catalog.json";
     const catalog = JSON.parse(readFileSync(catalogPath));
-    const apps = ["meridian", "glivela-entry", "glivela-node", "glivela-dual"].map(id => catalog.apps.find(app => app.id === id));
+    const apps = ["glivela", "glivela-entry", "glivela-node", "glivela-dual"].map(id => catalog.apps.find(app => app.id === id));
     if (apps.some(app => !app) || new Set(apps.map(app => app.version)).size !== 1) throw new Error("Reviewed Glivela recipes do not have one version");
     const oldVersion = apps[0].version;
     if (compareVersions(version, oldVersion) <= 0) throw new Error("Only a newer release can prepare a catalog update");
@@ -121,7 +121,7 @@ try {
     };
     const brandPath = "scripts/product-brand.test.mjs";
     const brandContract = readFileSync(brandPath, "utf8");
-    const brandPin = /^(\s*\["meridian", "Glivela", "Glivela", ")([a-f0-9]{64})("\],)$/gm;
+    const brandPin = /^(\s*\["glivela", "Glivela", "Glivela", ")([a-f0-9]{64})("\],)$/gm;
     const brandMatches = [...brandContract.matchAll(brandPin)];
     const baseline = `Reviewed baseline includes Glivela ${oldVersion.replace(/^0\.1\.0-/, "")} release coordinates`;
     if (brandMatches.length !== 1 || brandMatches[0][2] !== machineDigest(apps[0]) || brandContract.split(baseline).length !== 2) throw new Error("Reviewed Glivela brand identity baseline differs from the current recipe");

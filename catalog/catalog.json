@@ -406,7 +406,7 @@
       }
     },
     {
-      "id": "meridian",
+      "id": "glivela",
       "version": "0.1.1",
       "name": {
         "en": "Glivela",
@@ -526,7 +526,7 @@
           "reference": "ghcr.io/petauron/glivela@sha256:8cf1c27a48e61afe9d64b9f9a970f1aa0f89274039db49092f4d6cd803c2c4ed"
         }
       ],
-      "packageRevision": 5,
+      "packageRevision": 1,
       "runtime": {
         "kind": "docker",
         "version": 1,

@@ -498,13 +498,13 @@ test("glivela release verification attests image, metadata and archives, checks 
   const input = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   const original = structuredClone(input);
   const next = applyRelease(input, verified, registry.sources.glivela);
-  for (const id of ["meridian", "glivela-entry", "glivela-node", "glivela-dual"]) {
+  for (const id of ["glivela", "glivela-entry", "glivela-node", "glivela-dual"]) {
     const app = next.apps.find(item => item.id === id);
     const prev = original.apps.find(item => item.id === id);
     assert.equal(app.version, "0.2.0");
     assert.equal(app.packageRevision, prev.packageRevision);
     assert.deepEqual(app.runtime, prev.runtime);
-    if (id === "meridian") {
+    if (id === "glivela") {
       assert.equal(app.images.find(img => img.name === "controller").reference, fixture.imageRef);
     } else {
       assert.equal(app.artifacts.length, 2);
