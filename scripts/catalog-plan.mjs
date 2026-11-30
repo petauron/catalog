@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validatePublication, verifyLedgerAsset } from "./publish-catalog.mjs";
-import { applyRelease, compareVersions, execute, migrateSenlunRecipe, releaseAppIds, resolveGlivelaUIRevision, sha256, validateRequest, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
+import { applyRelease, compareVersions, execute, migrateSenlunRecipe, releaseAppIds, resolveGlivelaUIRevision, sha256, updateDaylightSiteRecipe, validateRequest, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
 
 export function loadImportedLedger(directory) {
   const index = JSON.parse(readFileSync(path.join(directory, "index.json")));
@@ -54,6 +54,10 @@ export function mergeReviewedRecipes(reviewed, active) {
     // Keep the verified release runtime contract when reviewed recipes lag it.
     if (app.id === "senlun" && previous.runtime?.docker?.containers.some(container => container.environment?.SENLUN_PUBLIC_URL)) migrateSenlunRecipe(app, true);
     if (app.id === "senlun-agent" && previous.runtime?.systemd?.executable === "senlun-agent") migrateSenlunRecipe(app, false);
+    if (["daylight", "daylight-https"].includes(app.id) && previous.runtime?.requiredCapabilities?.includes("shared-caddy-files")) {
+      const files = previous.runtime.nativeServices.services[0].process.files;
+      updateDaylightSiteRecipe(app, files.map(file => file.path).filter(name => name.startsWith("site/")));
+    }
     app.images = app.images?.map(image => ({ ...image, reference: previous.images?.find(old => old.name === image.name)?.reference ?? image.reference }));
     app.artifacts = app.artifacts?.map(artifact => {
       const old = previous.artifacts?.find(item => item.name === artifact.name && item.operatingSystem === artifact.operatingSystem && item.architecture === artifact.architecture);
