@@ -140,3 +140,13 @@ test("schema 4 cutover preserves published v3 versions and coordinates", () => {
   assert.deepEqual(merged.apps[0].runtime, recipe.apps[0].runtime);
   assert.equal(merged.apps[0].packageRevision, 1);
 });
+
+test("glivela controller identity cutover preserves active meridian version and image without rollback error", () => {
+  const active = { schemaVersion: 4, apps: [{ id: "meridian", version: "0.10.0", packageRevision: 5, images: [{ name: "controller", reference: "ghcr.io/petauron/glivela@sha256:accepted" }] }] };
+  const nextReviewed = { schemaVersion: 4, apps: [{ id: "glivela", version: "0.1.1", packageRevision: 1, images: [{ name: "controller", reference: "ghcr.io/petauron/glivela@sha256:baseline" }] }] };
+  const merged = mergeReviewedRecipes(nextReviewed, active);
+  assert.equal(merged.apps[0].id, "glivela");
+  assert.equal(merged.apps[0].version, "0.10.0");
+  assert.equal(merged.apps[0].packageRevision, 1);
+  assert.equal(merged.apps[0].images[0].reference, "ghcr.io/petauron/glivela@sha256:accepted");
+});

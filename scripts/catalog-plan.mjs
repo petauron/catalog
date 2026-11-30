@@ -43,9 +43,10 @@ export function catalogFromBundle(bundle) {
 export function mergeReviewedRecipes(reviewed, active) {
   const next = structuredClone(reviewed);
   for (const app of next.apps) {
-    const previous = active?.apps.find(item => item.id === app.id);
+    const previous = active?.apps.find(item => item.id === app.id) ??
+      (app.id === "glivela" ? active?.apps.find(item => item.id === "meridian") : undefined);
     if (!previous || compareVersions(app.version, previous.version) > 0) continue;
-    if (app.packageRevision < (previous.packageRevision ?? 0)) throw new Error("Recipe revision rollback");
+    if (previous.id === app.id && app.packageRevision < (previous.packageRevision ?? 0)) throw new Error("Recipe revision rollback");
     // A reviewed same-version recipe is authoritative, including an explicitly
     // bumped packageRevision/digest fix. The signer rejects unbumped mutations.
     // Only overlay coordinates when source recipes lag an automatic release.
@@ -155,7 +156,7 @@ export async function preparePublication(env = process.env, run = execute, verif
     plan.catalogBytes = Buffer.from(JSON.stringify(plan.candidate));
   }
   const candidateCatalog = JSON.parse(plan.catalogBytes);
-  const meridianApp = candidateCatalog.apps?.find(app => app.id === "meridian");
+  const meridianApp = candidateCatalog.apps?.find(app => app.id === "glivela") ?? candidateCatalog.apps?.find(app => app.id === "meridian");
   if (!meridianApp) throw new Error("Reviewed Glivela controller recipe is missing");
   console.log("Catalog preparation stage: glivela-ui-source-pin");
   const glivelaUIRef = verifiedGlivela ? verifiedGlivela.request.sha : resolveGlivelaUIRevision(meridianApp.version, registry.sources.glivela, run);

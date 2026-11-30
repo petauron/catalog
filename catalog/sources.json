@@ -45,7 +45,7 @@
       "ciJob": "CI / gate",
       "image": "ghcr.io/petauron/glivela",
       "archivePrefix": "glivela",
-      "imageApp": "meridian",
+      "imageApp": "glivela",
       "imageName": "controller",
       "artifactApps": [
         "glivela-entry",

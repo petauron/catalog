@@ -58,5 +58,5 @@ test("dual-role package keeps separate authenticated worker identities and verif
   assert.equal(second.stateCredentials["configuration.json"].storage, "landing-state");
   for (const field of dual.config.filter(f => /pem$/.test(f.key))) assert.equal(field.secret, true);
   const helper = readFileSync(new URL("./prepare-glivela-release.mjs", import.meta.url), "utf8");
-  assert.match(helper, /\["meridian", "glivela-entry", "glivela-node", "glivela-dual"\]/);
+  assert.match(helper, /\["glivela", "glivela-entry", "glivela-node", "glivela-dual"\]/);
 });
