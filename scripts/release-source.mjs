@@ -571,6 +571,26 @@ function glivelaAgentRecipe(dual) {
     delete role.certificate;
     delete role.key;
   }
+  agent.config.push({
+    key: "backend_port",
+    type: "integer",
+    label: { en: "Private shared-443 Xray backend port (optional)", "zh-CN": "共享 443 后端端口（可选）" },
+    description: {
+      en: "Optional TCP backend port for hosts sharing public 443 through Vastora HAProxy. Leave empty unless binding a shared-443 entry.",
+      "zh-CN": "仅在通过 Vastora HAProxy 共享公网 443 时填写；未启用共享 443 时留空。",
+    },
+    required: false,
+    secret: false,
+  });
+  agent.services = [
+    {
+      name: "proxy",
+      protocol: "tcp",
+      proxyProtocol: "v2",
+      containerPort: 10443,
+      hostPortField: "backend_port",
+    },
+  ];
   return agent;
 }
 

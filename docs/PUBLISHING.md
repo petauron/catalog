@@ -63,9 +63,10 @@ For automatic publication, an unprivileged `discover` job (running outside the
   `shared-caddy-files` capability.
 - When both verified native artifacts declare `nodeHost: "v1"`, the publisher
   adds or updates `glivela-agent` alongside them. The new installation needs a
-  controller address, network interface and CA. Role enrollments are supplied
-  separately after installation. Later publications carry forward the signed
-  agent recipe and its immutable coordinates.
+  controller address, network interface and CA, plus an optional `backend_port`
+  for hosts retaining a Vastora shared-443 `proxy` TCP service. Role enrollments
+  are supplied separately after installation. Later publications carry forward
+  the signed agent recipe and its immutable coordinates.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable
