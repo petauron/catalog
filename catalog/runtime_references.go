@@ -29,6 +29,7 @@ func validateRuntimeReferences(app AppManifest, command, arguments []Value, envi
 	for _, file := range files {
 		configPaths[file.Path] = true
 	}
+	nativeServices := app.Runtime.NativeServices
 	var check func(Value) error
 	check = func(value Value) error {
 		if r := value.Runtime; r != nil {
@@ -37,7 +38,7 @@ func validateRuntimeReferences(app AppManifest, command, arguments []Value, envi
 			case "private-address":
 				found = true
 			case "native-installation":
-				found = (app.Runtime.Kind == "systemd" || app.Runtime.Kind == "native") && app.Runtime.Version == 2 && app.Runtime.NativeServices != nil
+				found = nativeServices != nil
 			case "service-address":
 				found = hasService(app, r.Name)
 			case "state-directory":
@@ -47,16 +48,16 @@ func validateRuntimeReferences(app AppManifest, command, arguments []Value, envi
 			case "credential-file":
 				_, found = credentials[r.Name]
 			case "native-unit":
-				if (app.Runtime.Kind == "systemd" || app.Runtime.Kind == "native") && app.Runtime.Version == 2 && app.Runtime.NativeServices != nil {
-					for _, service := range app.Runtime.NativeServices.Services {
+				if nativeServices != nil {
+					for _, service := range nativeServices.Services {
 						if service.Name == r.Name {
 							found = true
 						}
 					}
 				}
 			case "managed-user":
-				if (app.Runtime.Kind == "systemd" || app.Runtime.Kind == "native") && app.Runtime.Version == 2 && app.Runtime.NativeServices != nil {
-					for _, user := range app.Runtime.NativeServices.Users {
+				if nativeServices != nil {
+					for _, user := range nativeServices.Users {
 						if user == r.Name {
 							found = true
 						}
