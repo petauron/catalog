@@ -42,7 +42,7 @@ export function catalogFromBundle(bundle) {
 
 export function mergeReviewedRecipes(reviewed, active) {
   const next = structuredClone(reviewed);
-  for (const app of next.apps) {
+  for (const [index, app] of next.apps.entries()) {
     const previous = active?.apps.find(item => item.id === app.id) ??
       (app.id === "glivela" ? active?.apps.find(item => item.id === "meridian") : undefined);
     if (!previous || compareVersions(app.version, previous.version) > 0) continue;
@@ -51,6 +51,12 @@ export function mergeReviewedRecipes(reviewed, active) {
     // bumped packageRevision/digest fix. The signer rejects unbumped mutations.
     // Only overlay coordinates when source recipes lag an automatic release.
     if (app.version === previous.version) continue;
+    // Split archives and their file mappings are one signed deployment
+    // identity. An older reviewed recipe cannot overlay just their URLs.
+    if (previous.id === app.id && previous.runtime?.kind === "native" && previous.runtime.version === 3) {
+      next.apps[index] = structuredClone(previous);
+      continue;
+    }
     app.version = previous.version;
     // Keep the verified release runtime contract when reviewed recipes lag it.
     if (app.id === "senlun" && previous.runtime?.docker?.containers.some(container => container.environment?.SENLUN_PUBLIC_URL)) migrateSenlunRecipe(app, true);
