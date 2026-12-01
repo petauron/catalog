@@ -675,4 +675,5 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   assert.deepEqual(bundle.package.dependencies[0].files[0], { source: "caddy", path: "caddy", executable: true });
   assert.deepEqual(next.artifacts, artifacts);
   assert.deepEqual(applyRelease(result, candidate, rule), result);
+  assert.deepEqual(mergeReviewedRecipes(reviewed, result).apps.find(app => app.id === "daylight"), next);
 });
