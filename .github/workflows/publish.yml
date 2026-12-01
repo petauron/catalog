@@ -285,6 +285,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG_SIGNERS: ${{ secrets.CATALOG_SIGNERS }}
+          CATALOG_STORAGE_LAYOUT: ${{ vars.CATALOG_STORAGE_LAYOUT }}
           CATALOG_KEY_DIRECTORY: ${{ runner.temp }}/catalog-signers
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -3,6 +3,23 @@
 The catalog is a release product, not a deployment controller. Its pipeline never
 contacts a Center or Agent. Clients retain the `vastora-official` identity,
 `stable` channel and `https://downloads.petauron.com/vastora/catalog/` origin.
+
+### Storage layout cutover
+
+The unified origin is `https://downloads.petauron.com/catalog/vastora/stable/`.
+Run **Stage official catalog storage** from protected `main` with the reviewed
+current `catalog-rN` revision number. This job shares the stable publisher's
+concurrency group. It verifies the active ledger and TUF chain from the trusted
+root, copies historical public metadata by exact key, verifies each immutable
+object readback, then activates the copied timestamp if the legacy timestamp
+still matches. It uses the original signed bytes and the existing ledger.
+
+Coordinate the stage job and the publisher change in the same cutover window.
+After the new origin verifies, set `CATALOG_STORAGE_LAYOUT` to `unified` in
+`catalog-signing`. New publications compare and conditionally replace the
+timestamp at the new origin. Configure the Center official Catalog origin to
+the new address. Its stored stable-channel trust and revision state continue to
+apply. The legacy layout remains the publication default until the cutover.
 Installing/upgrading an application still requires an administrator's action.
 
 ## Release request contract
