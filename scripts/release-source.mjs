@@ -272,11 +272,13 @@ function applyDaylightSplitPackage(app, verified) {
   if (runtime?.kind !== "native" || ![2, 3].includes(runtime.version) ||
       services?.length !== 1 || services[0].name !== "web" || services[0].start !== "manual" ||
       process?.executable !== "daylight" || (process.bundle ?? process.artifact) !== "caddy" ||
-      !runtime.requiredCapabilities?.includes(daylightFilesCapability)) {
+      !runtime.requiredCapabilities?.includes("shared-caddy")) {
     throw new Error("Reviewed Daylight runtime identity changed");
   }
   runtime.version = 3;
-  if (!runtime.requiredCapabilities.includes("native-packages")) runtime.requiredCapabilities.push("native-packages");
+  for (const capability of [daylightFilesCapability, "native-packages"]) {
+    if (!runtime.requiredCapabilities.includes(capability)) runtime.requiredCapabilities.push(capability);
+  }
   runtime.nativeServices.package = {
     artifact: "daylight", bundle: "caddy", dependencies: [{
       artifact: "caddy", version: verified.caddyVersion, files: [

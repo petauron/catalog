@@ -667,6 +667,7 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   const bundle = next.runtime.nativeServices;
   assert.equal(old.runtime.version, 2);
   assert.equal(next.runtime.version, 3);
+  assert.ok(next.runtime.requiredCapabilities.includes("shared-caddy-files"));
   assert.equal(bundle.services[0].start, old.runtime.nativeServices.services[0].start);
   assert.equal(bundle.services[0].process.bundle, "caddy");
   assert.equal(bundle.services[0].process.artifact, undefined);
