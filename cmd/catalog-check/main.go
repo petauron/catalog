@@ -76,6 +76,9 @@ func run(args []string) error {
 	artifactClient := artifactHTTPClient()
 	for _, app := range value.Apps {
 		for _, artifact := range app.Artifacts {
+			if r := app.Runtime; r.Kind == "native" && r.Version == catalog.NativePackageVersion && artifact.Name != r.NativeServices.Package.Artifact {
+				continue // The main package check validates all dependencies for this platform.
+			}
 			if err := catalog.VerifyNativeArtifactWithClient(ctx, artifactClient, app, artifact); err != nil {
 				return fmt.Errorf("catalog-check: %s %s artifact failed verification: %w", app.ID, artifact.Architecture, err)
 			}

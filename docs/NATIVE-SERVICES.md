@@ -1,4 +1,4 @@
-# Native service bundles (systemd version 2)
+# Native service bundles
 
 `stateCredentials` maps credential names to `{storage, path}` within this
 application's declared, owned state directories. The installer binds these to
@@ -16,7 +16,7 @@ This contract describes installation resources, not application features. It
 does not define proxy routing, application RPC, firewall rules, or executable
 installation hooks. It does not publish or deploy an application by itself.
 
-`runtime.kind: systemd`, `runtime.version: 2` uses `nativeServices` instead of
+`runtime.kind: systemd` or `native` with `runtime.version: 2` uses `nativeServices` instead of
 the version 1 `systemd` object. Unknown/unsupported contracts remain readable
 but must not be executed. Executors must explicitly advertise support for both
 this version and the `native-services` capability before accepting a task.
@@ -28,6 +28,66 @@ cannot be upgraded into version 2 implicitly. Executors select uninstall and
 maintenance behavior from the installed receipt, and validate the supplied
 manifest against that receipt before mutation. Older single-service receipts
 without an explicit runtime version represent version 1 only.
+
+## Single application package and pinned dependencies
+
+Within Catalog Schema 4, `runtime.kind: native` with `runtime.version: 3`
+requires the `native-services` and `native-packages` capabilities. The
+executor for this version also accepts the released native version 2 contract.
+
+One main archive per platform carries the application's own files. Each
+external dependency has a separate archive and a version pinned in
+`nativeServices.package.dependencies`. Archive names reference the top-level
+`artifacts` array, which binds each platform to an exact HTTPS URL and SHA-256.
+Every declared platform must supply the main archive and each dependency.
+
+```json
+{
+  "kind": "native",
+  "version": 3,
+  "requiredCapabilities": ["native-services", "native-packages"],
+  "nativeServices": {
+    "users": ["worker"],
+    "package": {
+      "artifact": "app-package",
+      "bundle": "bundle",
+      "dependencies": [{
+        "artifact": "external-tool",
+        "version": "1.2.3",
+        "files": [
+          { "source": "bin/tool", "path": "tool", "executable": true },
+          { "source": "LICENSE", "path": "LICENSE.tool" }
+        ]
+      }]
+    },
+    "services": [{
+      "name": "worker",
+      "start": "automatic",
+      "managedUser": "worker",
+      "process": { "bundle": "bundle", "executable": "bin/worker" }
+    }]
+  }
+}
+```
+
+All archives are `.tar.gz`, with no path stripping. A regular root
+`manifest.json` (mode `0644`) lists every other regular member exactly once.
+Each entry has `path`, `sha256` and optional `executable`. Use mode `0755`
+for an executable and `0644` for all other files. Directory entries are
+optional. Archive SHA-256 authenticates the inventory and payload together.
+The inventory is metadata and is excluded from the installed bundle.
+
+Executors verify each archive and member before using its contents. Every
+installed dependency file comes through an explicit mapping. A service entry
+point must name a verified executable in the assembled bundle. Duplicate paths, file
+and directory collisions, links, special files, malformed archives and ELF
+architecture mismatches are rejected. The signed recipe and executor retain
+authority over service definitions, state, permissions and startup.
+
+Existing installations select their original executor from the installed
+receipt. A forward upgrade verifies that receipt and the installed recipe,
+keeps the logical bundle name and owned service paths, and records the new
+recipe only after the replacement passes health checks.
 
 ## Declarations
 

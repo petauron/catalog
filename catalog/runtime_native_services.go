@@ -12,10 +12,18 @@ func validateNativeServices(app AppManifest, caps map[string]bool) error {
 	r := app.Runtime
 	b := r.NativeServices
 	if (r.Kind != "systemd" && r.Kind != "native") || r.Systemd != nil || r.Docker != nil || b == nil {
-		return errors.New("catalog: native version 2 requires only nativeServices")
+		return errors.New("catalog: native services runtime requires only nativeServices")
 	}
 	if !caps["native-services"] {
 		return errors.New("catalog: native services require native-services capability")
+	}
+	packaged := r.Version == NativePackageVersion
+	if packaged {
+		if err := validateNativePackage(app, caps); err != nil {
+			return err
+		}
+	} else if b.Package != nil {
+		return errors.New("catalog: package requires the native package runtime")
 	}
 	if b.Namespace != "" && !runtimeName.MatchString(b.Namespace) {
 		return errors.New("catalog: invalid native service namespace")
@@ -84,8 +92,17 @@ func validateNativeServices(app AppManifest, caps map[string]bool) error {
 				return errors.New("catalog: invalid state credential reference")
 			}
 		}
-		if err := validateSystemdProcess(app, &process, caps, storage, service.WritableState, service.StateCredentials); err != nil {
-			return err
+		if packaged {
+			if process.Bundle != b.Package.Bundle || process.Artifact != "" || process.Files != nil || !safeNativePackagePath(process.Executable) {
+				return errors.New("catalog: packaged service must reference its bundle and a relative executable")
+			}
+			if err := validateNativeProcess(app, &process, caps, storage, service.WritableState, service.StateCredentials); err != nil {
+				return err
+			}
+		} else {
+			if err := validateSystemdProcess(app, &process, caps, storage, service.WritableState, service.StateCredentials); err != nil {
+				return err
+			}
 		}
 	}
 	for _, service := range b.Services {
@@ -110,6 +127,9 @@ func validateNativeServices(app AppManifest, caps map[string]bool) error {
 	if len(usedUsers) != len(users) {
 		return errors.New("catalog: unused managed user declaration")
 	}
+	if packaged {
+		return nil
+	}
 	for _, service := range b.Services {
 		if _, err := nativeArtifactFiles(r, service.Process.Artifact); err != nil {
 			return err
@@ -133,6 +153,9 @@ func NativeArtifactFiles(app AppManifest, artifactName string) ([]ArtifactFile, 
 func nativeArtifactFiles(r *RuntimeSpec, artifactName string) ([]ArtifactFile, error) {
 	if r == nil || (r.Kind != "systemd" && r.Kind != "native") || !knownRuntimeVersion(r.Kind, r.Version) {
 		return nil, errors.New("catalog: artifact files require supported systemd runtime")
+	}
+	if r.Version == NativePackageVersion {
+		return nil, errors.New("catalog: native package inventory requires verified archives")
 	}
 	var processes []SystemdRuntime
 	if r.Version == 1 && r.Systemd != nil {

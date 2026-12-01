@@ -115,9 +115,10 @@ type ResourceLimits struct {
 }
 
 type SystemdRuntime struct {
-	Artifact         string            `json:"artifact"`
+	Artifact         string            `json:"artifact,omitempty"`
+	Bundle           string            `json:"bundle,omitempty"`
 	Executable       string            `json:"executable"`
-	Files            []ArtifactFile    `json:"files"`
+	Files            []ArtifactFile    `json:"files,omitempty"`
 	Arguments        []Value           `json:"arguments,omitempty"`
 	Environment      map[string]Value  `json:"environment,omitempty"`
 	ConfigFiles      []ConfigFile      `json:"configFiles,omitempty"`
@@ -134,12 +135,33 @@ type ArtifactFile struct {
 	Executable bool   `json:"executable,omitempty"`
 }
 
-// NativeServicesRuntime is the portable native contract version 2. Names are logical,
+// NativeServicesRuntime is the portable native service contract. Names are logical,
 // application-scoped identifiers, never host account names or unit paths.
 type NativeServicesRuntime struct {
 	Namespace string          `json:"namespace,omitempty"`
 	Users     []string        `json:"users"`
 	Services  []NativeService `json:"services"`
+	Package   *NativePackage  `json:"package,omitempty"`
+}
+
+// NativePackage assembles one application archive with its explicitly pinned
+// external dependencies into an application-owned installation directory.
+type NativePackage struct {
+	Artifact     string             `json:"artifact"`
+	Bundle       string             `json:"bundle"`
+	Dependencies []NativeDependency `json:"dependencies,omitempty"`
+}
+
+type NativeDependency struct {
+	Artifact string                 `json:"artifact"`
+	Version  string                 `json:"version"`
+	Files    []NativeDependencyFile `json:"files"`
+}
+
+type NativeDependencyFile struct {
+	Source     string `json:"source"`
+	Path       string `json:"path"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
 type NativeService struct {
