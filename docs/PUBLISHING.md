@@ -58,14 +58,15 @@ For automatic publication, an unprivileged `discover` job (running outside the
   Vastora shared-443 `proxy` TCP service; role enrollments are supplied
   separately after installation. Legacy split node keys (`glivela-entry`,
   `glivela-node`, `glivela-dual`) remain in immutable signed history only.
-- Daylight's release workflow delivers both archives directly to its public R2
-  prefix. Catalog verifies the protected main push, successful publishing job
-  and exact merged PR head CI. It compares the release inventory and checksums
-  with the public archives, then checks every static file against the released
-  Git tree. The same signed revision updates `daylight` while preserving its
-  shared Caddy configuration. For a multi-page archive, the recipe declares the
-  complete file inventory and requires the Agent's `shared-caddy-files`
-  capability.
+- Daylight's release workflow delivers the site's two architecture archives
+  and the independently versioned Caddy archives to their public R2 release
+  directories. Catalog verifies the protected main push, publishing job and
+  exact merged PR head CI, compares the release digests, checks every site file
+  against its released Git tree and compares the independent Caddy files with
+  the pinned upstream archive. The signed recipe preserves the shared gateway
+  settings and declares Caddy as a native dependency. Before publishing the
+  first stable split release, install the new Vastora consumer and verify that
+  its Agents report both `native-packages` and `shared-caddy-files`.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable

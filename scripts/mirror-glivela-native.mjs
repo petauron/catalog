@@ -44,6 +44,14 @@ export async function readDaylightMirror(version, architecture, digest, size, fe
   const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official Daylight mirror");
   return { url, bytes };
 }
+export async function readDaylightSplitMirror(component, version, architecture, digest, size, fetcher = fetch) {
+  if (!["daylight", "caddy"].includes(component) || !versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) {
+    throw new Error("Invalid Daylight split distribution identity");
+  }
+  const url = `https://downloads.petauron.com/releases/${component}/v${version}/${component}-v${version}-linux-${architecture}.tar.gz`;
+  const bytes = await verifyMirrorURL(url, digest, size, fetcher, `Official ${component} mirror`);
+  return { url, bytes };
+}
 export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},run=execFileSync){
  if(!directory||!lstatSync(directory).isDirectory()||lstatSync(directory).isSymbolicLink()||!/^[a-z0-9][a-z0-9.-]+$/.test(bucket??'')||!/^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(endpoint??''))throw Error('Invalid native mirror destination');
  const planFile=path.join(directory,'mirror.json');if(lstatSync(planFile).isSymbolicLink()||lstatSync(planFile).size>8192)throw Error('Invalid mirror plan');
