@@ -80,8 +80,8 @@ func TestKeeperOriginMigrationRequiresCurrentExecutor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, app := range c.Apps {
-		if app.ID == "keeper" {
-			if app.PackageRevision != 3 || !slices.Contains(app.Runtime.RequiredCapabilities, "cpa-tunnel-identity") {
+		if app.ID == "cpa-usage-keeper" {
+			if app.PackageRevision != 1 || !slices.Contains(app.Runtime.RequiredCapabilities, "cpa-tunnel-identity") {
 				t.Fatal("Keeper origin migration is not gated")
 			}
 			c := app.Runtime.Docker.Containers[0]
