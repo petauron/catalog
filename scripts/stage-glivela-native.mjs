@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Verify an attested Glivela release without storage or signing credentials and
-// stage its two immutable native archives for scripts/mirror-glivela-native.mjs.
+// stage its immutable native archives for scripts/mirror-glivela-native.mjs.
 import { constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,7 +32,9 @@ export async function stageGlivelaNative({ env = process.env, staging, run = exe
     const artifacts = [];
     for (const item of verified.stagedFiles) {
       copyFileSync(item.location, path.join(staging, item.name), constants.COPYFILE_EXCL);
-      artifacts.push({ architecture: item.architecture, name: item.name, size: item.size, sha256: item.sha256 });
+      artifacts.push({ architecture: item.architecture, name: item.name, size: item.size, sha256: item.sha256,
+        ...(item.component ? { component: item.component, componentVersion: item.componentVersion } : {}),
+      });
     }
     writeFileSync(
       path.join(staging, "mirror.json"),

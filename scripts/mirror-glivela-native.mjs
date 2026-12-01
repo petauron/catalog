@@ -3,7 +3,7 @@
 // a catalog, create a release/tag, execute a distribution or contact an installed node.
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readFileSync,lstatSync,mkdtempSync,rmSync} from 'node:fs';
+import {readFileSync,lstatSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -16,6 +16,13 @@ const stagingProducts=Object.freeze(Object.assign(Object.create(null),{'glivela-
 export function nativeMirrorURL(version, architecture) {
  if (!versionPattern.test(version) || !['amd64','arm64'].includes(architecture)) throw Error('Invalid Glivela distribution identity');
  return `https://downloads.petauron.com/vastora/catalog/artifacts/glivela/v${version}/glivela-${version}-linux-${architecture}.tar.gz`;
+}
+export function splitGlivelaMirrorURL(component, version, architecture) {
+  const valid = component === "iperf3" ? /^[0-9]+\.[0-9]+(?:\.[0-9]+)?$/.test(version) : versionPattern.test(version);
+  if (!["glivela-agent", "xray", "iperf3"].includes(component) || !valid || !["amd64", "arm64"].includes(architecture)) {
+    throw new Error("Invalid Glivela split distribution identity");
+  }
+  return `https://downloads.petauron.com/releases/${component}/v${version}/${component}-v${version}-linux-${architecture}.tar.gz`;
 }
 export function senlunNativeMirrorURL(version, architecture) {
  const archiveArch=typeof architecture==='string'&&Object.hasOwn(senlunArchMap,architecture)?senlunArchMap[architecture]:undefined;
@@ -34,6 +41,9 @@ async function verifyMirrorURL(url, digest, size, fetcher=fetch, label='Official
 }
 export async function verifyNativeMirror(version, architecture, digest, size, fetcher=fetch) {
  return verifyMirrorURL(nativeMirrorURL(version,architecture),digest,size,fetcher,'Official Glivela mirror');
+}
+export async function verifySplitGlivelaMirror(component, version, architecture, digest, size, fetcher = fetch) {
+  return verifyMirrorURL(splitGlivelaMirrorURL(component, version, architecture), digest, size, fetcher, "Official Glivela split mirror");
 }
 export async function verifySenlunNativeMirror(version, architecture, digest, size, fetcher=fetch) {
  return verifyMirrorURL(senlunNativeMirrorURL(version,architecture),digest,size,fetcher,'Official Senlun mirror');
@@ -58,20 +68,41 @@ export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},r
  const plan=JSON.parse(readFileSync(planFile));
  const product=plan.product??'glivela';
  if(!['glivela','senlun'].includes(product)||(expectedProduct&&product!==expectedProduct))throw Error('Invalid native mirror product');
- if(!/^[a-f0-9]{40}$/.test(plan.commit??'')||!/^[1-9][0-9]*$/.test(plan.runId??'')||!Array.isArray(plan.artifacts)||plan.artifacts.length!==2||plan.artifacts.map(x=>x.architecture).sort().join(',')!=='amd64,arm64')throw Error('Invalid verified mirror inventory');
+ if(!/^[a-f0-9]{40}$/.test(plan.commit??'')||!/^[1-9][0-9]*$/.test(plan.runId??'')||!Array.isArray(plan.artifacts))throw Error('Invalid verified mirror inventory');
+ const split = product === "glivela" && plan.artifacts.some(item => item.component !== undefined);
+ const architectures = items => items.map(item => item.architecture).sort().join(",");
+ if (split) {
+  if (plan.artifacts.length !== 6) throw Error('Invalid split mirror inventory');
+  for (const component of ["glivela-agent", "xray", "iperf3"]) {
+   const members = plan.artifacts.filter(item => item.component === component);
+   if (architectures(members) !== "amd64,arm64" || new Set(members.map(item => item.componentVersion)).size !== 1 ||
+       component === "glivela-agent" && members[0].componentVersion !== plan.version) throw Error('Incomplete split mirror inventory');
+  }
+ } else if (architectures(plan.artifacts) !== "amd64,arm64") throw Error('Invalid verified mirror inventory');
  const urlFor=product==='senlun'?senlunNativeMirrorURL:nativeMirrorURL;
  const files=plan.artifacts.map(item=>{
-  const url=urlFor(plan.version,item.architecture),name=url.split('/').at(-1),local=path.join(directory,name),stat=lstatSync(local);
+  const url = split ? splitGlivelaMirrorURL(item.component, item.componentVersion, item.architecture) : urlFor(plan.version, item.architecture);
+  const name=url.split('/').at(-1),local=path.join(directory,name),stat=lstatSync(local);
   if(!stat.isFile()||stat.isSymbolicLink()||stat.size<=0||stat.size>128*1024*1024)throw Error('Invalid native staging file');
   const raw=readFileSync(local);
   if(raw.length<=0||raw.length>128*1024*1024||item.name!==name||item.size!==raw.length||!/^[a-f0-9]{64}$/.test(item.sha256??'')||sha256(raw)!==item.sha256)throw Error('Verified native staging changed');
-  return {...item,url,local,key:`vastora/catalog/artifacts/${product}/v${plan.version}/${name}`,raw};
+  return {...item,url,local,key: new URL(url).pathname.slice(1),raw,contentType:"application/gzip"};
  });
  const temporary=mkdtempSync(path.join(tmpdir(),`${product}-native-mirror-`));
  const aws=(...args)=>run('aws',['--cli-connect-timeout','10','--cli-read-timeout','60','s3api',...args,'--bucket',bucket,'--endpoint-url',endpoint,'--no-cli-pager'],{stdio:['ignore','pipe','pipe']});
  try{
+  if (split) {
+   for (const component of ["glivela-agent", "xray", "iperf3"]) {
+    const members = files.filter(item => item.component === component);
+    const key = members[0].key.slice(0, members[0].key.lastIndexOf("/") + 1) + "SHA256SUMS";
+    const raw = Buffer.from(members.sort((a, b) => a.name.localeCompare(b.name)).map(item => `${item.sha256}  ${item.name}\n`).join(""));
+    const local = path.join(temporary, `${component}-SHA256SUMS`);
+    writeFileSync(local, raw, { mode: 0o600, flag: "wx" });
+    files.push({key, local, raw, contentType:"text/plain"});
+   }
+  }
   for(const item of files){
-   try{aws('put-object','--key',item.key,'--body',item.local,'--if-none-match','*','--content-type','application/gzip','--cache-control','public,max-age=31536000,immutable');}
+   try{aws('put-object','--key',item.key,'--body',item.local,'--if-none-match','*','--content-type',item.contentType,'--cache-control','public,max-age=31536000,immutable');}
    catch{const existing=path.join(temporary,'existing');aws('get-object','--key',item.key,existing);if(!readFileSync(existing).equals(item.raw))throw Error('Immutable native object conflicts');}
    const verified=path.join(temporary,'verified');aws('get-object','--key',item.key,verified);if(!readFileSync(verified).equals(item.raw))throw Error('Native upload readback differs');
   }

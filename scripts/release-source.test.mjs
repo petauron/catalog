@@ -333,12 +333,13 @@ test("one verified release updates both production Senlun recipes without changi
   assert.deepEqual(input, original);
 });
 
-function glivelaFixture(t) {
+function glivelaFixture(t, { split = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "catalog-glivela-test-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const glivelaRule = registry.sources.glivela;
   const gRequest = { application: "glivela", runId: "555", sha: "d".repeat(40), tag: "v0.2.0" };
   const iperfBytes = { amd64: Buffer.from("iperf-amd64"), arm64: Buffer.from("iperf-arm64") };
+  const xrayBytes = { amd64: Buffer.from("xray-amd64"), arm64: Buffer.from("xray-arm64") };
   const testRegistry = structuredClone(registry);
   testRegistry.sources.glivela.iperf3.digests = {
     amd64: sha256(iperfBytes.amd64),
@@ -353,11 +354,15 @@ function glivelaFixture(t) {
     ["glivela-0.2.0-linux-arm64.tar.gz", Buffer.from("bundle-arm64")],
     ["glivela-controller-image.json", Buffer.from(JSON.stringify({ version: "0.2.0", commit: gRequest.sha, reference: imageRef, platforms: ["linux/amd64", "linux/arm64"] }))],
   ]);
-  const sumsText = [
-    `${sha256(assets.get("glivela-0.2.0-linux-amd64.tar.gz"))}  ./glivela-0.2.0-linux-amd64.tar.gz`,
-    `${sha256(assets.get("glivela-0.2.0-linux-arm64.tar.gz"))}  ./glivela-0.2.0-linux-arm64.tar.gz`,
-    `${sha256(assets.get("glivela-controller-image.json"))}  glivela-controller-image.json`,
-  ].join("\n");
+  if (split) {
+    for (const arch of ["amd64", "arm64"]) {
+      assets.delete(`glivela-0.2.0-linux-${arch}.tar.gz`);
+      for (const name of [`glivela-agent-v0.2.0-linux-${arch}.tar.gz`, `xray-v26.11.9-linux-${arch}.tar.gz`, `iperf3-v3.22-linux-${arch}.tar.gz`]) {
+        assets.set(name, Buffer.from("archive-" + name));
+      }
+    }
+  }
+  const sumsText = [...assets].map(([name, bytes]) => `${sha256(bytes)}  ${name.endsWith(".tar.gz") ? "./" : ""}${name}`).join("\n");
   assets.set("SHA256SUMS", Buffer.from(`${sumsText}\n`));
   const assetList = [...assets].map(([name, bytes], idx) => ({
     id: idx + 1,
@@ -375,6 +380,7 @@ function glivelaFixture(t) {
     architecture: arch,
     iperf3: { version: "3.22", sha256: sha256(iperfBytes[arch]) },
     ui: { ...uiDigests },
+    ...(split ? { nodeHost: "v1", xray: { version: "26.11.9", sha256: sha256(xrayBytes[arch]), sourceArchiveSHA256: "a".repeat(64) } } : {}),
   }]));
   const calls = [];
   const mirrored = [];
@@ -416,7 +422,14 @@ function glivelaFixture(t) {
     calls.push([command, ...args]);
     if (command === "tar") {
       const arch = args[1].includes("arm64") ? "arm64" : "amd64";
-      if (args[0] === "-tzf") return Buffer.from("LICENSE.glivela\nLICENSE.iperf3\nglivela\niperf3\nruntime.json\nxray\n");
+      if (args[0] === "-tzf") {
+        if (!split) return Buffer.from("LICENSE.glivela\nLICENSE.iperf3\nglivela\niperf3\nruntime.json\nxray\n");
+        const file = path.basename(args[1]);
+        if (file.startsWith("xray-")) return Buffer.from("LICENSE.xray\nmanifest.json\nxray\n");
+        if (file.startsWith("iperf3-")) return Buffer.from("LICENSE.iperf3\niperf3\nmanifest.json\n");
+        return Buffer.from("LICENSE.glivela\nglivela\nglivela-ui.css\nglivela-ui.js\nmanifest.json\nruntime.json\n");
+      }
+      if (args[0] === "-xOzf" && args[2] === "xray" && split) return xrayBytes[arch];
       if (args[0] === "-xOzf" && args[2] === "iperf3") return iperfBytes[arch];
       if (args[0] === "-xOzf" && args[2] === "runtime.json") return Buffer.from(JSON.stringify(fixture.runtimeByArch[arch]));
       throw new Error(`unexpected tar ${args.join(" ")}`);
@@ -676,4 +689,23 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   assert.deepEqual(next.artifacts, artifacts);
   assert.deepEqual(applyRelease(result, candidate, rule), result);
   assert.deepEqual(mergeReviewedRecipes(reviewed, result).apps.find(app => app.id === "daylight"), next);
+});
+
+test("Glivela attests each split archive and preserves the signed runtime layout", async t => {
+  const fixture = glivelaFixture(t, { split: true });
+  const verified = await fixture.verify({ verifyMirror: false });
+  assert.deepEqual(verified.dependencyVersions, { xray: "26.11.9", iperf3: "3.22" });
+  assert.equal(verified.stagedFiles.length, 6);
+  assert.equal(fixture.calls.filter(args => args[0] === "gh" && args[1] === "attestation").length, 8);
+  assert.ok(verified.artifacts.some(item => item.url.endsWith("/iperf3/v3.22/iperf3-v3.22-linux-arm64.tar.gz")));
+  const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
+  for (const id of ["glivela", "glivela-agent"]) reviewed.apps.find(app => app.id === id).version = "0.1.0";
+  const candidate = applyRelease(reviewed, verified, registry.sources.glivela);
+  const node = candidate.apps.find(app => app.id === "glivela-agent");
+  assert.equal(node.runtime.version, 3);
+  assert.equal(node.runtime.nativeServices.package.artifact, "glivela-agent");
+  assert.equal(node.runtime.nativeServices.package.bundle, "bundle");
+  assert.deepEqual(node.runtime.nativeServices.package.dependencies.map(dependency => dependency.artifact), ["xray", "iperf3"]);
+  assert.ok(node.runtime.nativeServices.services.every(service => service.process.bundle === "bundle" && !service.process.files));
+  assert.deepEqual(mergeReviewedRecipes(reviewed, candidate).apps.find(app => app.id === "glivela-agent"), node);
 });
