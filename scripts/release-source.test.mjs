@@ -168,8 +168,12 @@ function releaseFixture(t) {
       return Buffer.from(args.includes("--format") ? JSON.stringify(fixture.statements ?? recoveryStatements(info.run)) : "");
     }
     const endpoint = args.at(-1);
+    if (endpoint.includes('/contents/crates/senlun-agent?')) {
+      return Buffer.from(JSON.stringify(fixture.independent ? [{ name: "package-native.sh", type: "file" }] : []));
+    }
     if (endpoint.includes('/contents/')) {
-      const text = endpoint.includes('version.txt') ? '0.1.0-alpha.5\n' : JSON.stringify({ '.': '0.1.0-alpha.5', crates: '0.1.0-alpha.5' });
+      const version = fixture.agentVersion ?? "0.1.0-alpha.5";
+      const text = endpoint.includes('version.txt') ? version + "\n" : JSON.stringify({ '.': '0.1.0-alpha.5', crates: version });
       return Buffer.from(JSON.stringify({ type: 'file', encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') }));
     }
     if (endpoint.includes("/actions/workflows/")) {
@@ -181,7 +185,8 @@ function releaseFixture(t) {
     if (/\/actions\/runs\/20[12]\/jobs/.test(endpoint)) return Buffer.from(JSON.stringify([{ jobs: [{ name: "rust", status: "completed", conclusion: fixture.ciGate ?? "success" }] }]));
     if (endpoint.includes(`/compare/${info.run.head_sha}...main`) && info.run.event === "workflow_dispatch") return Buffer.from(JSON.stringify(info.signerComparison));
     if (endpoint.includes(`/compare/${request.sha}...${info.run.head_sha}`) && info.run.event === "workflow_dispatch") return Buffer.from(JSON.stringify(info.sourceToSigner));
-    const data = endpoint.includes("/releases/") ? info.release : endpoint.includes("/jobs?") ? [{ jobs: info.jobs }] : endpoint.includes("/actions/runs/") ? info.run : endpoint.includes("/git/ref/") ? { object: { type: "commit", sha: request.sha } } : endpoint.includes("/compare/") ? info.comparison : info.branch;
+    const tagSource = endpoint.includes("senlun-agent-v") ? fixture.agentTagSha ?? request.sha : request.sha;
+    const data = endpoint.includes("/releases/") ? info.release : endpoint.includes("/jobs?") ? [{ jobs: info.jobs }] : endpoint.includes("/actions/runs/") ? info.run : endpoint.includes("/git/ref/") ? { object: { type: "commit", sha: tagSource } } : endpoint.includes("/compare/") ? info.comparison : info.branch;
     return Buffer.from(JSON.stringify(data));
   };
   const download = async url => url.includes("/token?") ? Buffer.from('{"token":"fixture"}') : url.includes("/manifests/") ? Buffer.from(JSON.stringify(fixture.index)) : raw.get(url.split("/").at(-1));
@@ -191,6 +196,42 @@ function releaseFixture(t) {
   fixture.verify = opts => verifyRelease(request, registry, path.join(directory, "assets"), run, download, { verifyMirrorFn, ...opts });
   return fixture;
 }
+
+test("an independent Senlun release uses the Agent version and preserves it on Service-only updates", async t => {
+  const fixture = releaseFixture(t);
+  fixture.independent = true;
+  fixture.agentVersion = "0.2.5";
+  fixture.raw.delete("SHA256SUMS");
+  for (const arch of ["amd64", "arm64"]) {
+    fixture.raw.set(`senlun-agent-v0.2.5-linux-${arch}.tar.gz`, Buffer.from(`agent-${arch}`));
+  }
+  fixture.raw.set("SHA256SUMS", Buffer.from([...fixture.raw].map(([name, bytes]) => `${sha256(bytes)}  ${name}`).join("\n")));
+  fixture.info.release.assets = [...fixture.raw].map(([name, bytes]) => ({
+    name, size: bytes.length, state: "uploaded", digest: `sha256:${sha256(bytes)}`,
+    browser_download_url: `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`,
+  }));
+  const verified = await fixture.verify();
+  assert.equal(verified.independentAgent, true);
+  assert.deepEqual(verified.artifacts.map(artifact => artifact.url), [
+    "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-amd64.tar.gz",
+    "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-arm64.tar.gz",
+  ]);
+  const catalog = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
+  catalog.apps.find(app => app.id === "senlun").version = "0.1.0-alpha.4";
+  const next = applyRelease(catalog, verified, rule);
+  const agent = next.apps.find(app => app.id === "senlun-agent");
+  assert.equal(agent.runtime.version, 3);
+  assert.equal(agent.runtime.nativeServices.package.bundle, "senlun-agent");
+  assert.equal(agent.runtime.nativeServices.services[0].process.bundle, "senlun-agent");
+  assert.ok(agent.artifacts.every(artifact => artifact.format === "tar.gz" && artifact.stripComponents === undefined));
+  const serviceOnly = releaseFixture(t);
+  serviceOnly.independent = true;
+  serviceOnly.agentVersion = fixture.agentVersion;
+  serviceOnly.agentTagSha = "b".repeat(40);
+  const later = await serviceOnly.verify();
+  assert.deepEqual(later.stagedFiles, []);
+  assert.deepEqual(applyRelease(next, later, rule).apps.find(app => app.id === "senlun-agent"), agent);
+});
 
 test("release verification independently attests both archives and exact multiarch index", async t => {
   const fixture = releaseFixture(t);

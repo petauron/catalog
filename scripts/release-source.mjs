@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { nativeMirrorURL, readDaylightMirror, readDaylightSplitMirror, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
+import { nativeMirrorURL, readDaylightMirror, readDaylightSplitMirror, senlunAgentMirrorURL, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunAgentMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const execute = (command, args, { maxBuffer = 8 * 1024 * 1024, timeout = 180000 } = {}) =>
@@ -572,28 +572,39 @@ export async function verifyRelease(request, registry, work, runCommand = execut
   };
   const version = request.tag.slice(1);
   const verifyMirror = options.verifyMirror ?? true;
-  const verifyMirrorFn = options.verifyMirrorFn ?? verifySenlunNativeMirror;
+  const agentSource = api(`contents/crates/senlun-agent?ref=${request.sha}`);
+  if (!Array.isArray(agentSource)) throw new Error("Invalid Senlun Agent source tree");
+  const independentAgent = agentSource.some(entry => entry.name === "package-native.sh" && entry.type === "file");
+  const agentReleasedHere = !independentAgent || resolveTagCommit(api, `senlun-agent-v${agentVersion}`) === request.sha;
+  const verifyMirrorFn = options.verifyMirrorFn ?? (independentAgent ? verifySenlunAgentMirror : verifySenlunNativeMirror);
   const artifacts = [];
   const stagedFiles = [];
   console.log("Release verification stage: native-archives-and-attestations");
   for (const [architecture, archiveArch] of Object.entries(rule.archives)) {
     if (!["amd64", "arm64"].includes(architecture) || !["x86_64", "aarch64"].includes(archiveArch)) throw new Error("Unsupported source artifact mapping");
     if (rule.archivePrefix !== "senlun") throw new Error("Unreviewed archive naming contract");
-    const name = `${rule.archivePrefix}-${request.tag}-linux-${archiveArch}.tar.gz`;
+    const name = independentAgent
+      ? `senlun-agent-v${agentVersion}-linux-${architecture}.tar.gz`
+      : `${rule.archivePrefix}-${request.tag}-linux-${archiveArch}.tar.gz`;
+    if (!agentReleasedHere) {
+      if (sums.has(name) || release.assets.some(item => item.name === name)) throw new Error("Service-only release includes an independent Agent archive");
+      continue;
+    }
     const raw = await asset(name, 128 * 1024 * 1024);
     const digest = sha256(raw);
     if (sums.get(name) !== digest) throw new Error("Release checksum mismatch");
     const location = path.join(work, name);
     writeFileSync(location, raw, { mode: 0o600, flag: "wx" });
     attest(location);
+    const mirrorVersion = independentAgent ? agentVersion : version;
     const url = rule.nativeMirror === true
-      ? senlunNativeMirrorURL(version, architecture)
+      ? (independentAgent ? senlunAgentMirrorURL : senlunNativeMirrorURL)(mirrorVersion, architecture)
       : `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`;
-    if (rule.nativeMirror === true && verifyMirror) await verifyMirrorFn(version, architecture, digest, raw.length);
+    if (rule.nativeMirror === true && verifyMirror) await verifyMirrorFn(mirrorVersion, architecture, digest, raw.length);
     artifacts.push({ name: rule.artifactName, operatingSystem: "linux", architecture, url, sha256: digest });
     stagedFiles.push({ architecture, name, size: raw.length, sha256: digest, location });
   }
-  if (artifacts.length !== 2) throw new Error("Both native platforms are required");
+  if (agentReleasedHere && artifacts.length !== 2) throw new Error("Both native platforms are required");
   console.log("Release verification stage: multiarch-image-and-attestation");
   const repositoryPath = rule.image.slice("ghcr.io/".length);
   const token = JSON.parse((await download(`https://ghcr.io/token?scope=repository:${repositoryPath}:pull`, 64 * 1024)).toString()).token;
@@ -605,13 +616,13 @@ export async function verifyRelease(request, registry, work, runCommand = execut
   attest(`oci://${image}`);
   // catalog-check independently reads both OCI platform configs and verifies
   // archive members/ELF headers after this materializes the candidate catalog.
-  return { request, version, agentVersion, artifacts, image, stagedFiles };
+  return { request, version, agentVersion, artifacts, image, stagedFiles, ...(independentAgent ? { independentAgent } : {}) };
 }
 
 // An increased Agent version is eligible only after its own Release Please
 // release is public at the same source SHA and contains the verified archives.
 export function verifyAgentRelease(verified, rule, runCommand = execute) {
-  if (!versionPattern.test(verified.agentVersion)) throw new Error("Invalid Agent version");
+  if (!versionPattern.test(verified.agentVersion) || verified.artifacts.length !== 2) throw new Error("Invalid Agent version or incomplete Agent artifacts");
   const tag = `senlun-agent-v${verified.agentVersion}`;
   const api = endpoint => JSON.parse(runCommand("gh", ["api", `repos/${rule.repository}/${endpoint}`]));
   const release = api(`releases/tags/${tag}`);
@@ -662,6 +673,7 @@ export function applyRelease(catalog, verified, rule) {
     // New Service builds contain a freshly built Agent archive even when the
     // Agent version is unchanged. Keep its previously signed coordinates.
     if (isIndependentAgent && version === app.version) continue;
+    if (isIndependentAgent && verified.independentAgent && verified.artifacts.length !== 2) throw new Error("The Agent version requires its own verified release");
     const original = structuredClone(app);
     app.version = version;
     if (id === rule.imageApp) {
@@ -672,8 +684,22 @@ export function applyRelease(catalog, verified, rule) {
       applyDaylightSplitPackage(app, verified);
     } else if (rule.archivePrefix === "glivela" && verified.dependencyVersions) {
       applyGlivelaSplitPackage(app, verified);
+    } else if (isIndependentAgent && verified.independentAgent) {
+      const native = app.runtime?.nativeServices;
+      const process = native?.services.find(service => service.name === "agent")?.process;
+      const bundle = process?.bundle ?? process?.artifact;
+      if (app.runtime?.kind !== "native" || ![2, 3].includes(app.runtime.version) || bundle !== "senlun-agent") {
+        throw new Error("Reviewed Senlun Agent runtime identity changed");
+      }
+      app.runtime.version = 3;
+      if (!app.runtime.requiredCapabilities.includes("native-packages")) app.runtime.requiredCapabilities.push("native-packages");
+      native.package = { artifact: "senlun-agent", bundle };
+      process.bundle = bundle;
+      delete process.artifact;
+      delete process.files;
+      app.artifacts = verified.artifacts.map(artifact => ({ ...artifact, format: "tar.gz" }));
     } else {
-      if (["daylight", "glivela"].includes(rule.archivePrefix) && app.runtime?.version === 3) throw new Error("Split packages cannot return to bundled dependencies");
+      if (app.runtime?.version === 3) throw new Error("A native package cannot return to legacy archives");
       app.artifacts = verified.artifacts.map(artifact => {
         const previous = app.artifacts?.find(item => item.name === artifact.name && item.operatingSystem === artifact.operatingSystem && item.architecture === artifact.architecture);
         if (!previous) throw new Error("Reviewed native artifact mapping is missing");
@@ -712,11 +738,11 @@ export function migrateSenlunRecipe(app, service) {
       container.arguments = [{ literal: "migrate-and-serve" }];
     }
   } else {
-    const native = app.runtime.version === 2 ? app.runtime.nativeServices?.services.find(service => service.name === "agent")?.process : app.runtime.systemd;
+    const native = app.runtime.version >= 2 ? app.runtime.nativeServices?.services.find(service => service.name === "agent")?.process : app.runtime.systemd;
     if (!native) throw new Error("Reviewed Senlun Agent runtime is missing");
     native.environment = renameEnvironment(native.environment);
     native.executable = "senlun-agent";
     if (app.runtime.version === 1) native.user = "vastora-senlun";
-    native.files = native.files.map(file => file.path === "senulun-agent" ? { ...file, path: "senlun-agent" } : file);
+    if (native.files) native.files = native.files.map(file => file.path === "senulun-agent" ? { ...file, path: "senlun-agent" } : file);
   }
 }
