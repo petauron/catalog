@@ -6,11 +6,10 @@ import { createHash } from "node:crypto";
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { uploadCatalog } from "./upload-catalog-r2.mjs";
+import { catalogStoragePrefix, uploadCatalog } from "./upload-catalog-r2.mjs";
 import semver from "semver";
 
 const assetName = "catalog-publication.json";
-const origin = "https://downloads.petauron.com/vastora/catalog/";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const uiTargetName = name => /^ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css)$/.test(name);
 const fileName = name => /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.stable\.json|timestamp\.json|publication-state\.json|manifest-history\.json)$/.test(name) || /^targets\/[a-f0-9]{64}\./.test(name) && uiTargetName(name.slice(73));
@@ -106,6 +105,8 @@ export function unpackPublication(bundle, directory) {
 
 export function publishCatalog(options, run = execFileSync, upload = uploadCatalog) {
   const { revision, commit, repository, work, rootDirectory, catalog, targetCustom, binDirectory, bucket, endpoint, bootstrap = false, supersede = false, runURL, uiBundle, uiStyle, legacyV3 = false } = options;
+  const prefix = catalogStoragePrefix(options.layout);
+  const origin = `https://downloads.petauron.com/${prefix}/`;
   // Report only fixed stage names. Child-process errors may contain protected
   // signer or storage details, so the workflow must never print them.
   const stage = name => console.error(`Catalog publication stage: ${name}`);
@@ -263,7 +264,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   // Observe and compare the previous timestamp via authenticated storage, not
   // the CDN. An interrupted activation can only resume the exact saved bytes.
   const output = path.join(work, "r2-timestamp.json");
-  const awsArgs = ["--cli-connect-timeout", "10", "--cli-read-timeout", "60", "s3api", "get-object", "--bucket", bucket, "--endpoint-url", endpoint, "--key", "vastora/catalog/timestamp.json", output, "--no-cli-pager"];
+  const awsArgs = ["--cli-connect-timeout", "10", "--cli-read-timeout", "60", "s3api", "get-object", "--bucket", bucket, "--endpoint-url", endpoint, "--key", `${prefix}/timestamp.json`, output, "--no-cli-pager"];
   let previousETag;
   let activated = false;
   stage("compare-r2-timestamp");
@@ -290,7 +291,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   }
   if (!activated) {
     stage("upload-catalog-to-r2");
-    upload({ directory: staged, bucket, endpoint, bootstrap: !previousETag, previousETag }, run);
+    upload({ directory: staged, bucket, endpoint, bootstrap: !previousETag, previousETag, layout: options.layout }, run);
   }
   stage("verify-public-catalog");
   execute(verifier, ["--origin", origin, ...verifyArgs]);

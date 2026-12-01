@@ -7,7 +7,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function uploadCatalog({ directory, bucket, endpoint, previousETag, bootstrap = false }, run = execFileSync) {
+export function catalogStoragePrefix(layout = "legacy") {
+  if (layout === "legacy") return "vastora/catalog";
+  if (layout === "unified") return "catalog/vastora/stable";
+  throw new Error("Unknown official catalog storage layout");
+}
+
+export function catalogPublicFile(name) {
+  return /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.(?:stable\.json|ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css))|timestamp\.json)$/.test(name);
+}
+
+export function uploadCatalog({ directory, bucket, endpoint, previousETag, bootstrap = false, layout, beforeActivate }, run = execFileSync) {
+  const prefix = catalogStoragePrefix(layout);
   if (!directory || !/^[a-z0-9][a-z0-9.-]+$/.test(bucket ?? "") || !/^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(endpoint ?? "")) throw new Error("Invalid catalog upload destination");
   if (bootstrap === Boolean(previousETag) || (previousETag && !/^"[a-zA-Z0-9-]+"$/.test(previousETag))) throw new Error("Supply bootstrap or an exact previous ETag");
   if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) throw new Error("Invalid staging directory");
@@ -21,7 +32,7 @@ export function uploadCatalog({ directory, bucket, endpoint, previousETag, boots
     } else files.push(entry);
   }
   for (const name of files) {
-    if (!/^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.(?:stable\.json|ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css))|timestamp\.json)$/.test(name)) throw new Error("Unexpected publication file");
+    if (!catalogPublicFile(name)) throw new Error("Unexpected publication file");
     const stat = lstatSync(path.join(directory, name));
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 5 * 1024 * 1024) throw new Error("Invalid publication file");
   }
@@ -31,7 +42,7 @@ export function uploadCatalog({ directory, bucket, endpoint, previousETag, boots
   try {
     for (const name of files.filter(name => name !== "timestamp.json").sort()) {
       const local = path.join(directory, name);
-      const key = `vastora/catalog/${name}`;
+      const key = `${prefix}/${name}`;
       try {
         const contentType = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "application/json";
         aws("put-object", "--key", key, "--body", local, "--if-none-match", "*", "--content-type", contentType, "--cache-control", "public,max-age=31536000,immutable");
@@ -47,9 +58,11 @@ export function uploadCatalog({ directory, bucket, endpoint, previousETag, boots
       if (!readFileSync(verified).equals(readFileSync(local))) throw new Error("Uploaded catalog bytes did not verify");
     }
     // No retry without the condition: another publication must not be replaced.
-    aws("put-object", "--key", "vastora/catalog/timestamp.json", "--body", path.join(directory, "timestamp.json"), bootstrap ? "--if-none-match" : "--if-match", bootstrap ? "*" : previousETag, "--content-type", "application/json", "--cache-control", "no-cache,max-age=0,must-revalidate");
+    beforeActivate?.();
+    const timestampKey = `${prefix}/timestamp.json`;
+    aws("put-object", "--key", timestampKey, "--body", path.join(directory, "timestamp.json"), bootstrap ? "--if-none-match" : "--if-match", bootstrap ? "*" : previousETag, "--content-type", "application/json", "--cache-control", "no-cache,max-age=0,must-revalidate");
     const active = path.join(temporary, "active.json");
-    aws("get-object", "--key", "vastora/catalog/timestamp.json", active);
+    aws("get-object", "--key", timestampKey, active);
     if (!readFileSync(active).equals(readFileSync(path.join(directory, "timestamp.json")))) throw new Error("Catalog activation was not confirmed");
   } finally {
     rmSync(temporary, { recursive: true, force: true });
@@ -63,7 +76,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     while (args.length) {
       const key = args.shift();
       if (key === "--bootstrap") options.bootstrap = true;
-      else if (["--directory", "--bucket", "--endpoint", "--previous-etag"].includes(key)) options[key === "--previous-etag" ? "previousETag" : key.slice(2)] = args.shift();
+      else if (["--directory", "--bucket", "--endpoint", "--previous-etag", "--layout"].includes(key)) options[key === "--previous-etag" ? "previousETag" : key.slice(2)] = args.shift();
       else throw new Error("Unknown argument");
     }
     uploadCatalog(options);
