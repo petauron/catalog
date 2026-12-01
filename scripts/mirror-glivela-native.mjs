@@ -29,6 +29,10 @@ export function senlunNativeMirrorURL(version, architecture) {
  if (!versionPattern.test(version) || !archiveArch) throw Error('Invalid Senlun distribution identity');
  return `https://downloads.petauron.com/vastora/catalog/artifacts/senlun/v${version}/senlun-v${version}-linux-${archiveArch}.tar.gz`;
 }
+export function senlunAgentMirrorURL(version, architecture) {
+  if (!versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) throw new Error("Invalid independent Senlun Agent identity");
+  return `https://downloads.petauron.com/releases/senlun-agent/v${version}/senlun-agent-v${version}-linux-${architecture}.tar.gz`;
+}
 async function verifyMirrorURL(url, digest, size, fetcher=fetch, label='Official native mirror') {
  if(!/^[a-f0-9]{64}$/.test(digest??'')||!Number.isSafeInteger(size)||size<=0||size>128*1024*1024)throw Error('Invalid native mirror inventory');
  const response=await fetcher(url,{redirect:'error',signal:AbortSignal.timeout(120000)});
@@ -47,6 +51,9 @@ export async function verifySplitGlivelaMirror(component, version, architecture,
 }
 export async function verifySenlunNativeMirror(version, architecture, digest, size, fetcher=fetch) {
  return verifyMirrorURL(senlunNativeMirrorURL(version,architecture),digest,size,fetcher,'Official Senlun mirror');
+}
+export async function verifySenlunAgentMirror(version, architecture, digest, size, fetcher = fetch) {
+  return verifyMirrorURL(senlunAgentMirrorURL(version, architecture), digest, size, fetcher, "Official Senlun Agent mirror");
 }
 export async function readDaylightMirror(version, architecture, digest, size, fetcher = fetch) {
   if (!versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) throw new Error("Invalid Daylight distribution identity");
@@ -70,6 +77,9 @@ export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},r
  if(!['glivela','senlun'].includes(product)||(expectedProduct&&product!==expectedProduct))throw Error('Invalid native mirror product');
  if(!/^[a-f0-9]{40}$/.test(plan.commit??'')||!/^[1-9][0-9]*$/.test(plan.runId??'')||!Array.isArray(plan.artifacts))throw Error('Invalid verified mirror inventory');
  const split = product === "glivela" && plan.artifacts.some(item => item.component !== undefined);
+ const independentAgent = product === "senlun" && plan.independentAgent === true;
+ if (independentAgent && !versionPattern.test(plan.version)) throw Error('Invalid independent Senlun Agent version');
+ if (independentAgent && plan.artifacts.length === 0) return {...plan, product};
  const architectures = items => items.map(item => item.architecture).sort().join(",");
  if (split) {
   if (plan.artifacts.length !== 6) throw Error('Invalid split mirror inventory');
@@ -79,7 +89,7 @@ export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},r
        component === "glivela-agent" && members[0].componentVersion !== plan.version) throw Error('Incomplete split mirror inventory');
   }
  } else if (architectures(plan.artifacts) !== "amd64,arm64") throw Error('Invalid verified mirror inventory');
- const urlFor=product==='senlun'?senlunNativeMirrorURL:nativeMirrorURL;
+ const urlFor = independentAgent ? senlunAgentMirrorURL : product === 'senlun' ? senlunNativeMirrorURL : nativeMirrorURL;
  const files=plan.artifacts.map(item=>{
   const url = split ? splitGlivelaMirrorURL(item.component, item.componentVersion, item.architecture) : urlFor(plan.version, item.architecture);
   const name=url.split('/').at(-1),local=path.join(directory,name),stat=lstatSync(local);
@@ -91,9 +101,9 @@ export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},r
  const temporary=mkdtempSync(path.join(tmpdir(),`${product}-native-mirror-`));
  const aws=(...args)=>run('aws',['--cli-connect-timeout','10','--cli-read-timeout','60','s3api',...args,'--bucket',bucket,'--endpoint-url',endpoint,'--no-cli-pager'],{stdio:['ignore','pipe','pipe']});
  try{
-  if (split) {
-   for (const component of ["glivela-agent", "xray", "iperf3"]) {
-    const members = files.filter(item => item.component === component);
+  if (split || independentAgent) {
+   for (const component of split ? ["glivela-agent", "xray", "iperf3"] : ["senlun-agent"]) {
+    const members = files.filter(item => independentAgent || item.component === component);
     const key = members[0].key.slice(0, members[0].key.lastIndexOf("/") + 1) + "SHA256SUMS";
     const raw = Buffer.from(members.sort((a, b) => a.name.localeCompare(b.name)).map(item => `${item.sha256}  ${item.name}\n`).join(""));
     const local = path.join(temporary, `${component}-SHA256SUMS`);
@@ -116,8 +126,14 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
   const expectedProduct=Object.hasOwn(stagingProducts,stagingName)?stagingProducts[stagingName]:undefined;
   if(extra.length||path.dirname(directory??'')!==process.env.RUNNER_TEMP||!expectedProduct)throw Error('Invalid mirror staging');
   const plan=uploadNativeMirror({directory,bucket:process.env.R2_BUCKET_NAME,endpoint:process.env.R2_ENDPOINT,expectedProduct});
-  const verify=plan.product==='senlun'?verifySenlunNativeMirror:verifyNativeMirror;
-  for(const item of plan.artifacts)await verify(plan.version,item.architecture,item.sha256,item.size);
-  console.log(`Verified official ${plan.product} ${plan.version} native delivery from ${plan.commit}; both immutable objects match source inventory.`);
+  const verify = plan.independentAgent ? verifySenlunAgentMirror : plan.product === 'senlun' ? verifySenlunNativeMirror : verifyNativeMirror;
+  for (const item of plan.artifacts) {
+    if (plan.product === "glivela" && item.component) {
+      await verifySplitGlivelaMirror(item.component, item.componentVersion, item.architecture, item.sha256, item.size);
+    } else {
+      await verify(plan.version, item.architecture, item.sha256, item.size);
+    }
+  }
+  console.log(`Verified official ${plan.product} ${plan.version} native delivery from ${plan.commit}; checked ${plan.artifacts.length} release archives.`);
  }catch{console.error('Native mirror not confirmed; keep original source/version and retry, never overwrite.');process.exitCode=1;}
 }

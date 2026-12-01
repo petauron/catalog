@@ -4,7 +4,7 @@
 import { constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execute, fetchBounded, verifyRelease } from "./release-source.mjs";
+import { execute, fetchBounded, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
 
 export async function stageSenlunNative({ env = process.env, staging, run = execute, download = fetchBounded } = {}) {
   if (
@@ -28,18 +28,24 @@ export async function stageSenlunNative({ env = process.env, staging, run = exec
   const work = mkdtempSync(path.join(env.RUNNER_TEMP, "senlun-stage-"));
   try {
     const verified = await verifyRelease(request, registry, path.join(work, "upstream"), run, download, { verifyMirror: false });
+    if (verified.independentAgent && verified.stagedFiles.length > 0) verifyAgentRelease(verified, registry.sources.senlun, run);
     mkdirSync(staging, { mode: 0o700 });
     const artifacts = [];
     for (const item of verified.stagedFiles) {
       copyFileSync(item.location, path.join(staging, item.name), constants.COPYFILE_EXCL);
       artifacts.push({ architecture: item.architecture, name: item.name, size: item.size, sha256: item.sha256 });
     }
+    const plan = {
+      product: "senlun", version: verified.independentAgent ? verified.agentVersion : verified.version,
+      commit: request.sha, runId: request.runId, artifacts,
+      ...(verified.independentAgent ? { independentAgent: true } : {}),
+    };
     writeFileSync(
       path.join(staging, "mirror.json"),
-      JSON.stringify({ product: "senlun", version: verified.version, commit: request.sha, runId: request.runId, artifacts }),
+      JSON.stringify(plan),
       { mode: 0o600, flag: "wx" },
     );
-    return { product: "senlun", version: verified.version, commit: request.sha, runId: request.runId, artifacts };
+    return plan;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
