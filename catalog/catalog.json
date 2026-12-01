@@ -245,7 +245,7 @@
       }
     },
     {
-      "id": "keeper",
+      "id": "cpa-usage-keeper",
       "version": "1.14.1",
       "name": {
         "en": "CPA Usage Keeper",
@@ -335,7 +335,7 @@
           "secret": true
         }
       ],
-      "packageRevision": 3,
+      "packageRevision": 1,
       "runtime": {
         "kind": "docker",
         "version": 1,

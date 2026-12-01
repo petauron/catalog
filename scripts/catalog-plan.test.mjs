@@ -108,7 +108,7 @@ test("disabled production never contacts GitHub or creates a signing plan", asyn
 test("production recipes use schema 4 and reviewed runtime declarations", () => {
   const recipe = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
   assert.equal(recipe.schemaVersion, 4);
-  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https", "daylight-https", "glivela-entry", "glivela-node", "glivela-dual"].includes(app.id)));
+  assert.ok(!recipe.apps.some(app => ["komari-agent", "static-site", "static-site-https", "daylight-https", "glivela-entry", "glivela-node", "glivela-dual", "keeper"].includes(app.id)));
   for (const app of recipe.apps) {
     assert.ok(app.packageRevision > 0);
     const glivela = app.id === "glivela-agent";
