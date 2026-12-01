@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { nativeMirrorURL, readDaylightMirror, readDaylightSplitMirror, senlunNativeMirrorURL, verifyNativeMirror, verifySenlunNativeMirror } from "./mirror-glivela-native.mjs";
+import { nativeMirrorURL, readDaylightMirror, readDaylightSplitMirror, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const execute = (command, args, { maxBuffer = 8 * 1024 * 1024, timeout = 180000 } = {}) =>
@@ -444,37 +444,81 @@ async function verifyGlivelaRelease(request, rule, work, { release, run, api, pa
   const stagedFiles = [];
   let ui = null;
   let nodeHost;
+  const split = Object.entries(rule.archives).some(([, arch]) => sums.has(`glivela-agent-v${version}-linux-${arch}.tar.gz`));
+  const dependencyVersions = {};
   for (const [architecture, archiveArch] of Object.entries(rule.archives)) {
     if (!["amd64", "arm64"].includes(architecture) || archiveArch !== architecture) throw new Error("Unsupported source artifact mapping");
-    const name = `${rule.archivePrefix}-${version}-linux-${archiveArch}.tar.gz`;
-    const raw = asset(name, 128 * 1024 * 1024);
-    const digest = sha256(raw);
-    if (sums.get(name) !== digest) throw new Error("Release checksum mismatch");
-    const location = path.join(work, name);
-    writeFileSync(location, raw, { mode: 0o600, flag: "wx" });
-    attest(location);
-    const members = runCommand("tar", ["-tzf", location]).toString("utf8").trim().split("\n");
-    for (const required of ["iperf3", "LICENSE.iperf3", "runtime.json"]) {
-      if (members.filter(member => member === required).length !== 1) throw new Error("Glivela release is missing a unique required diagnostic member");
+    const legacyName = `${rule.archivePrefix}-${version}-linux-${archiveArch}.tar.gz`;
+    if (split && sums.has(legacyName)) throw new Error("Split release contains a second Glivela installation archive");
+    const nativeInputs = [];
+    const stage = (name, expectedMembers, component, componentVersion) => {
+      const raw = asset(name, 128 * 1024 * 1024);
+      const digest = sha256(raw);
+      if (sums.get(name) !== digest) throw new Error("Release checksum mismatch");
+      const location = path.join(work, name);
+      writeFileSync(location, raw, { mode: 0o600, flag: "wx" });
+      attest(location);
+      const members = runCommand("tar", ["-tzf", location], { maxBuffer: 65536 }).toString("utf8").trim().split("\n");
+      if (expectedMembers && !isDeepStrictEqual(members.sort(), expectedMembers)) throw new Error("Unexpected split Glivela archive members");
+      nativeInputs.push({ architecture, name, size: raw.length, sha256: digest, location,
+        ...(component ? { component, componentVersion } : {}) });
+      return { location, members };
+    };
+    const mainName = split ? `glivela-agent-v${version}-linux-${architecture}.tar.gz` : legacyName;
+    const expected = split ? ["LICENSE.glivela", "glivela", "glivela-ui.css", "glivela-ui.js", "manifest.json", "runtime.json"] : null;
+    const { location, members } = stage(mainName, expected, split ? "glivela-agent" : undefined, version);
+    const required = split ? ["runtime.json"] : ["iperf3", "LICENSE.iperf3", "runtime.json"];
+    for (const member of required) {
+      if (members.filter(name => name === member).length !== 1) throw new Error("Glivela release is missing a unique required member");
     }
-    const iperf = runCommand("tar", ["-xOzf", location, "iperf3"], { maxBuffer: 32 * 1024 * 1024 });
-    const metadata = JSON.parse(runCommand("tar", ["-xOzf", location, "runtime.json"]).toString("utf8"));
+    const readMember = (archive, member, maxBuffer = 32 * 1024 * 1024) => runCommand("tar", ["-xOzf", archive, member], { maxBuffer });
+    const metadata = JSON.parse(readMember(location, "runtime.json", 65536).toString("utf8"));
     if (metadata.version !== version || metadata.commit !== request.sha || metadata.os !== "linux" || metadata.architecture !== architecture || metadata.hostTCPBudget !== "vastora-v1") throw new Error("Glivela runtime metadata differs from reviewed contract");
     const hostContract = metadata.nodeHost ?? "";
     if (hostContract !== "" && hostContract !== "v1" || nodeHost !== undefined && nodeHost !== hostContract) throw new Error("Native architectures must agree on the supported Glivela node host contract");
     nodeHost = hostContract;
+
+    let iperfArchive = location;
+    if (split) {
+      for (const [component, expectedMembers] of [
+        ["xray", ["LICENSE.xray", "manifest.json", "xray"]],
+        ["iperf3", ["LICENSE.iperf3", "iperf3", "manifest.json"]],
+      ]) {
+        const locked = metadata[component];
+        const componentVersion = locked?.version;
+        if (!sha256Pattern.test(locked?.sha256 ?? "") || dependencyVersions[component] && dependencyVersions[component] !== componentVersion) {
+          throw new Error("Glivela dependency metadata differs across architectures");
+        }
+        dependencyVersions[component] = componentVersion;
+        const name = new URL(splitGlivelaMirrorURL(component, componentVersion, architecture)).pathname.split("/").at(-1);
+        const dependency = stage(name, expectedMembers, component, componentVersion).location;
+        if (component === "iperf3") iperfArchive = dependency;
+        else if (!sha256Pattern.test(locked.sourceArchiveSHA256 ?? "") || sha256(readMember(dependency, "xray", 128 * 1024 * 1024)) !== locked.sha256) {
+          throw new Error("Xray archive differs from the verified runtime metadata");
+        }
+      }
+    }
+    const iperf = readMember(iperfArchive, "iperf3");
     if (sha256(iperf) !== rule.iperf3.digests[architecture] || metadata.iperf3?.version !== rule.iperf3.version || metadata.iperf3?.sha256 !== rule.iperf3.digests[architecture]) throw new Error("Glivela diagnostic identity differs from the reviewed release");
     const bundleUI = metadata.ui;
     if (!bundleUI || !sha256Pattern.test(bundleUI["glivela-ui.js"] ?? "") || !sha256Pattern.test(bundleUI["glivela-ui.css"] ?? "")) throw new Error("Glivela runtime metadata is missing UI digests");
     const normalizedUI = { "glivela-ui.js": bundleUI["glivela-ui.js"], "glivela-ui.css": bundleUI["glivela-ui.css"] };
     if (ui && !isDeepStrictEqual(ui, normalizedUI)) throw new Error("Native architectures disagree on UI digests");
     ui = normalizedUI;
-    if (verifyMirror) await verifyMirrorFn(version, architecture, digest, raw.length);
-    artifacts.push({ name: rule.artifactName, operatingSystem: "linux", architecture, url: nativeMirrorURL(version, architecture), sha256: digest });
-    stagedFiles.push({ architecture, name, size: raw.length, sha256: digest, location });
+    for (const item of nativeInputs) {
+      if (verifyMirror) {
+        if (split) await verifySplitGlivelaMirror(item.component, item.componentVersion, architecture, item.sha256, item.size);
+        else await verifyMirrorFn(version, architecture, item.sha256, item.size);
+      }
+      const url = split ? splitGlivelaMirrorURL(item.component, item.componentVersion, architecture) : nativeMirrorURL(version, architecture);
+      artifacts.push({ name: split ? item.component : rule.artifactName, operatingSystem: "linux", architecture, url, sha256: item.sha256,
+        ...(split ? { format: "tar.gz" } : {}) });
+      stagedFiles.push(item);
+    }
   }
-  if (artifacts.length !== 2 || !ui) throw new Error("Both native platforms are required");
-  return { request, version, image: imageMeta.reference, artifacts, ui, stagedFiles, ...(nodeHost ? { nodeHost } : {}) };
+  if (artifacts.length !== (split ? 6 : 2) || !ui) throw new Error("Both native platforms are required");
+  return { request, version, image: imageMeta.reference, artifacts, ui, stagedFiles,
+    ...(nodeHost ? { nodeHost } : {}), ...(split ? { dependencyVersions } : {}) };
 }
 
 export async function verifyRelease(request, registry, work, runCommand = execute, download = fetchBounded, options = {}) {
@@ -581,6 +625,31 @@ export function verifyAgentRelease(verified, rule, runCommand = execute) {
   }
 }
 
+function applyGlivelaSplitPackage(app, verified) {
+  const runtime = app.runtime;
+  const services = runtime?.nativeServices?.services;
+  if (app.id !== "glivela-agent" || runtime?.kind !== "native" ||
+      ![2, 3].includes(runtime.version) || !services?.length ||
+      services.some(service => (service.process?.bundle ?? service.process?.artifact) !== "bundle")) {
+    throw new Error("Reviewed Glivela node runtime identity changed");
+  }
+  const dependencies = ["xray", "iperf3"].map(artifact => {
+    const license = `LICENSE.${artifact}`;
+    return { artifact, version: verified.dependencyVersions[artifact], files: [
+      { source: artifact, path: artifact, executable: true }, { source: license, path: license },
+    ] };
+  });
+  runtime.version = 3;
+  if (!runtime.requiredCapabilities.includes("native-packages")) runtime.requiredCapabilities.push("native-packages");
+  runtime.nativeServices.package = { artifact: "glivela-agent", bundle: "bundle", dependencies };
+  for (const { process } of services) {
+    process.bundle = "bundle";
+    delete process.artifact;
+    delete process.files;
+  }
+  app.artifacts = verified.artifacts;
+}
+
 export function applyRelease(catalog, verified, rule) {
   const next = structuredClone(catalog);
   const hasIndependentAgent = Boolean(rule.agentVersionFile || rule.artifactApp);
@@ -601,8 +670,10 @@ export function applyRelease(catalog, verified, rule) {
       image.reference = verified.image;
     } else if (rule.archivePrefix === "daylight" && verified.caddyVersion) {
       applyDaylightSplitPackage(app, verified);
+    } else if (rule.archivePrefix === "glivela" && verified.dependencyVersions) {
+      applyGlivelaSplitPackage(app, verified);
     } else {
-      if (rule.archivePrefix === "daylight" && app.runtime?.version === 3) throw new Error("Daylight cannot return to bundled Caddy");
+      if (["daylight", "glivela"].includes(rule.archivePrefix) && app.runtime?.version === 3) throw new Error("Split packages cannot return to bundled dependencies");
       app.artifacts = verified.artifacts.map(artifact => {
         const previous = app.artifacts?.find(item => item.name === artifact.name && item.operatingSystem === artifact.operatingSystem && item.architecture === artifact.architecture);
         if (!previous) throw new Error("Reviewed native artifact mapping is missing");
