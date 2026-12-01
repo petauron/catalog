@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0](https://github.com/petauron/catalog/compare/v0.8.0...v0.9.0) (2026-12-01)
+
+
+### Features
+
+* **catalog:** cut over Glivela controller recipe identity from meridian to glivela ([#271](https://github.com/petauron/catalog/issues/271)) ([e0fbad4](https://github.com/petauron/catalog/commit/e0fbad40a6382613d5df37903239ffd24b15f987))
+* **catalog:** cut over Keeper recipe identity to cpa-usage-keeper ([#275](https://github.com/petauron/catalog/issues/275)) ([c737caa](https://github.com/petauron/catalog/commit/c737caafab006771c902ee5793d2aa80d69e3c22))
+* **catalog:** reconcile stable Daylight releases ([#262](https://github.com/petauron/catalog/issues/262)) ([22e3b35](https://github.com/petauron/catalog/commit/22e3b358f6df58e40632d14f51967ae181a69003)), closes [#261](https://github.com/petauron/catalog/issues/261)
+* **catalog:** support native packages with pinned dependencies ([77055c7](https://github.com/petauron/catalog/commit/77055c7a72c0420277e0ff4a372335fd937eddb9)), closes [#276](https://github.com/petauron/catalog/issues/276)
+* **catalog:** verify and publish the Daylight static tree ([#263](https://github.com/petauron/catalog/issues/263)) ([2169c79](https://github.com/petauron/catalog/commit/2169c79c3dcd90cfe69b3ab3b23f4877209addd8))
+* **catalog:** verify the canonical Glivela UI identity ([050f8cd](https://github.com/petauron/catalog/commit/050f8cdbe62221c68e4a87fa9c642790cb3ca47b))
+* **publisher:** add optional shared-443 proxy service to glivela-agent ([#267](https://github.com/petauron/catalog/issues/267)) ([a38263e](https://github.com/petauron/catalog/commit/a38263ebdb8247512560beec1d7b9e458ffb7742))
+* **publisher:** publish unified Glivela node recipe as glivela-agent ([#266](https://github.com/petauron/catalog/issues/266)) ([1d5ced5](https://github.com/petauron/catalog/commit/1d5ced5ea1d2240a43a8c8410b3c605b6744d76d))
+
+
+### Bug Fixes
+
+* **catalog:** use the common output budget for Daylight extraction ([#260](https://github.com/petauron/catalog/issues/260)) ([f5e8d3f](https://github.com/petauron/catalog/commit/f5e8d3f0af86dbd537c6415c4cb43a112a3340c9))
+
 ## [0.8.0](https://github.com/petauron/catalog/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 
