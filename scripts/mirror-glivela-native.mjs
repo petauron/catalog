@@ -56,10 +56,18 @@ export async function verifySenlunAgentMirror(version, architecture, digest, siz
   return verifyMirrorURL(senlunAgentMirrorURL(version, architecture), digest, size, fetcher, "Official Senlun Agent mirror");
 }
 export async function readDaylightSplitMirror(component, version, architecture, digest, size, fetcher = fetch) {
-  if (!["daylight", "caddy"].includes(component) || !versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) {
+  if (!["daylight", "caddy"].includes(component) || !versionPattern.test(version)) {
     throw new Error("Invalid Daylight split distribution identity");
   }
-  const url = `https://downloads.petauron.com/releases/${component}/v${version}/${component}-v${version}-linux-${architecture}.tar.gz`;
+  let url;
+  if (component === "daylight" && (architecture === null || architecture === undefined)) {
+    url = `https://downloads.petauron.com/releases/daylight/v${version}/daylight-v${version}.tar.gz`;
+  } else {
+    if (!["amd64", "arm64"].includes(architecture)) {
+      throw new Error("Invalid Daylight split distribution identity");
+    }
+    url = `https://downloads.petauron.com/releases/${component}/v${version}/${component}-v${version}-linux-${architecture}.tar.gz`;
+  }
   const bytes = await verifyMirrorURL(url, digest, size, fetcher, `Official ${component} mirror`);
   return { url, bytes };
 }

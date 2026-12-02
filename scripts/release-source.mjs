@@ -212,7 +212,7 @@ function daylightSourceTree(api, sha) {
 function verifyDaylightArchive(location, siteTree, run) {
   const entries = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n");
   const names = Object.keys(siteTree);
-  const base = ["LICENSE", "README.md", "daylight", "examples/site.json", "manifest.json"];
+  const base = ["LICENSE", "README.md", "manifest.json"];
   if (!isDeepStrictEqual([...entries].sort(), [...base, ...names].sort())) throw new Error("Unexpected Daylight archive members");
 
   // tar writes one concatenated stream in archive order. Split at the checked
@@ -239,7 +239,7 @@ function applyDaylightSplitPackage(app, verified) {
   const process = services?.[0]?.process;
   if (runtime?.kind !== "native" || runtime.version !== 3 ||
       services?.length !== 1 || services[0].name !== "web" || services[0].start !== "manual" ||
-      process?.executable !== "daylight" || process.bundle !== "caddy" ||
+      process?.executable !== "caddy" || process.bundle !== "caddy" ||
       !runtime.requiredCapabilities?.includes("shared-caddy")) {
     throw new Error("Reviewed Daylight runtime identity changed");
   }
@@ -299,7 +299,7 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   const caddy = JSON.parse(readSourceFile(api, "release/caddy.json", request.sha));
   if (manifest["."] !== version || readSourceFile(api, "version.txt", request.sha).trim() !== version) throw new Error("Daylight release version differs from checked source");
   const architectures = ["amd64", "arm64"];
-  const names = architectures.map(arch => `daylight-${request.tag}-linux-${arch}.tar.gz`);
+  const siteArchive = `daylight-${request.tag}.tar.gz`;
   const asset = (name, limit) => {
     const item = release.assets.find(entry => entry.name === name);
     const expectedURL = `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`;
@@ -321,39 +321,48 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
     throw new Error("Daylight release Caddy dependency differs from checked source");
   }
   const caddyNames = architectures.map(arch => `caddy-v${caddy.version}-linux-${arch}.tar.gz`);
-  const archiveNames = [...names, ...caddyNames];
+  const archiveNames = [siteArchive, ...caddyNames];
   if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [...archiveNames, "SHA256SUMS", "release.json"].sort())) {
     throw new Error("Unexpected Daylight release inventory");
   }
   if (inventory.version !== version || inventory.caddy !== caddy.version ||
-      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}).sort(), names) ||
+      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) ||
       !isDeepStrictEqual(Object.keys(dependency?.archives ?? {}).sort(), caddyNames) || sums.size !== archiveNames.length) {
     throw new Error("Daylight release metadata differs from checked source or archive inventory");
   }
   const siteTree = daylightSourceTree(api, request.sha);
 
   mkdirSync(work, { mode: 0o700 });
+  const siteItem = asset(siteArchive, 64 * 1024 * 1024);
+  const siteDigest = sums.get(siteArchive);
+  if (!siteDigest || siteDigest !== inventory.archives[siteArchive] || `sha256:${siteDigest}` !== siteItem.digest) {
+    throw new Error("Daylight release archive checksum mismatch");
+  }
+  const { url: siteURL, bytes: siteBytes } = verifyMirror
+    ? await readDaylightSplitMirror("daylight", version, null, siteDigest, siteItem.size)
+    : { url: siteItem.browser_download_url, bytes: readAsset(siteItem, 64 * 1024 * 1024) };
+  const siteLocation = path.join(work, siteArchive);
+  writeFileSync(siteLocation, siteBytes, { mode: 0o600, flag: "wx" });
+  verifyDaylightArchive(siteLocation, siteTree, runCommand);
+
   const artifacts = [];
   const stagedFiles = [];
   for (const [index, architecture] of architectures.entries()) {
-    const stage = async (name, expected, component, componentVersion) => {
-      const item = asset(name, 64 * 1024 * 1024);
-      const digest = sums.get(name);
-      if (!digest || digest !== expected || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
-      const { url, bytes } = verifyMirror
-        ? await readDaylightSplitMirror(component, componentVersion, architecture, digest, item.size)
-        : { url: item.browser_download_url, bytes: readAsset(item, 64 * 1024 * 1024) };
-      const location = path.join(work, name);
-      writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
-      artifacts.push({ name: component, operatingSystem: "linux", architecture, url, sha256: digest, format: "tar.gz" });
-      stagedFiles.push({ name, architecture, component, componentVersion, sha256: digest, size: item.size, location });
-      return location;
-    };
-    const location = await stage(names[index], inventory.archives[names[index]], "daylight", version);
-    verifyDaylightArchive(location, siteTree, runCommand);
+    artifacts.push({ name: "daylight", operatingSystem: "linux", architecture, url: siteURL, sha256: siteDigest, format: "tar.gz" });
+    stagedFiles.push({ name: siteArchive, architecture, component: "daylight", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation });
+
     const name = caddyNames[index];
-    const caddyPath = await stage(name, dependency.archives[name], "caddy", caddy.version);
-    verifyCaddyArchive(caddyPath, caddy.version, architecture, caddy.archives?.[architecture], work, runCommand);
+    const item = asset(name, 64 * 1024 * 1024);
+    const digest = sums.get(name);
+    if (!digest || digest !== dependency.archives[name] || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
+    const { url, bytes } = verifyMirror
+      ? await readDaylightSplitMirror("caddy", caddy.version, architecture, digest, item.size)
+      : { url: item.browser_download_url, bytes: readAsset(item, 64 * 1024 * 1024) };
+    const location = path.join(work, name);
+    writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
+    artifacts.push({ name: "caddy", operatingSystem: "linux", architecture, url, sha256: digest, format: "tar.gz" });
+    stagedFiles.push({ name, architecture, component: "caddy", componentVersion: caddy.version, sha256: digest, size: item.size, location });
+    verifyCaddyArchive(location, caddy.version, architecture, caddy.archives?.[architecture], work, runCommand);
   }
   return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree), caddyVersion: caddy.version };
 }

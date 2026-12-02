@@ -711,10 +711,16 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   const rule = JSON.parse(readFileSync(new URL("../catalog/sources.json", import.meta.url))).sources.daylight;
   const old = reviewed.apps.find(app => app.id === "daylight");
   const version = old.version.split(".").map((part, index) => index === 0 ? Number(part) + 1 : 0).join(".");
-  const artifacts = ["amd64", "arm64"].flatMap(architecture => ["daylight", "caddy"].map(name => ({
-    name, architecture, operatingSystem: "linux", format: "tar.gz",
-    url: `https://downloads.example.invalid/${name}-${architecture}.tar.gz`, sha256: "a".repeat(64),
-  })));
+  const artifacts = ["amd64", "arm64"].flatMap(architecture => [
+    {
+      name: "daylight", architecture, operatingSystem: "linux", format: "tar.gz",
+      url: `https://downloads.example.invalid/daylight-v${version}.tar.gz`, sha256: "a".repeat(64),
+    },
+    {
+      name: "caddy", architecture, operatingSystem: "linux", format: "tar.gz",
+      url: `https://downloads.example.invalid/caddy-v2.11.4-linux-${architecture}.tar.gz`, sha256: "b".repeat(64),
+    },
+  ]);
   const candidate = { version, caddyVersion: "2.11.4", artifacts };
   const result = applyRelease(reviewed, candidate, rule);
   const next = result.apps.find(app => app.id === "daylight");
@@ -724,9 +730,12 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   assert.ok(next.runtime.requiredCapabilities.includes("shared-caddy-files"));
   assert.ok(next.runtime.requiredCapabilities.includes("native-packages"));
   assert.equal(bundle.services[0].start, old.runtime.nativeServices.services[0].start);
+  assert.equal(bundle.services[0].process.executable, "caddy");
   assert.equal(bundle.services[0].process.bundle, "caddy");
   assert.equal(bundle.services[0].process.artifact, undefined);
   assert.equal(bundle.services[0].process.files, undefined);
+  assert.equal(bundle.services[0].process.configFiles, undefined);
+  assert.equal(next.runtime.storage, undefined);
   assert.deepEqual(bundle.package.dependencies[0].files[0], { source: "caddy", path: "caddy", executable: true });
   assert.deepEqual(next.artifacts, artifacts);
   assert.deepEqual(applyRelease(result, candidate, rule), result);
