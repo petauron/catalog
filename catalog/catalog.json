@@ -1689,7 +1689,7 @@
     },
     {
       "id": "daylight",
-      "version": "0.2.0",
+      "version": "0.5.0",
       "packageRevision": 2,
       "name": {
         "en": "Daylight",
@@ -1733,28 +1733,46 @@
       ],
       "artifacts": [
         {
+          "name": "daylight",
+          "operatingSystem": "linux",
+          "architecture": "amd64",
+          "url": "https://downloads.petauron.com/releases/daylight/v0.5.0/daylight-v0.5.0-linux-amd64.tar.gz",
+          "sha256": "9d8947d57f38fd3fbb5b8238644f1165159bfdf5f244a27fcb8e8c79d97c84e3",
+          "format": "tar.gz"
+        },
+        {
           "name": "caddy",
           "operatingSystem": "linux",
           "architecture": "amd64",
-          "url": "https://downloads.petauron.com/daylight/v0.2.0/daylight-v0.2.0-linux-amd64.tar.gz",
-          "sha256": "bfe6b91021c61ed4a6782c1a06b6d569bef5cf053b46ec15fdd0afe59bc89261",
+          "url": "https://downloads.petauron.com/releases/caddy/v2.11.4/caddy-v2.11.4-linux-amd64.tar.gz",
+          "sha256": "1e7a295bbe985b13dba5cc06f4b7bc686985f740e450ed86565b774be211ac11",
+          "format": "tar.gz"
+        },
+        {
+          "name": "daylight",
+          "operatingSystem": "linux",
+          "architecture": "arm64",
+          "url": "https://downloads.petauron.com/releases/daylight/v0.5.0/daylight-v0.5.0-linux-arm64.tar.gz",
+          "sha256": "90240329d9c0b91ef380f5a1fb9c90029c50c3f285be982362dd52803865bbc0",
           "format": "tar.gz"
         },
         {
           "name": "caddy",
           "operatingSystem": "linux",
           "architecture": "arm64",
-          "url": "https://downloads.petauron.com/daylight/v0.2.0/daylight-v0.2.0-linux-arm64.tar.gz",
-          "sha256": "0c838b11cf2939961743f9109e4db9ac96ae0111ad08460c29b98e227ff7ee53",
+          "url": "https://downloads.petauron.com/releases/caddy/v2.11.4/caddy-v2.11.4-linux-arm64.tar.gz",
+          "sha256": "5f0f1e841bd82af6e0b13b45722b47593106b7a77c85f44b4a3697383b54ac16",
           "format": "tar.gz"
         }
       ],
       "runtime": {
         "kind": "native",
-        "version": 2,
+        "version": 3,
         "requiredCapabilities": [
           "native-services",
-          "shared-caddy"
+          "shared-caddy",
+          "shared-caddy-files",
+          "native-packages"
         ],
         "storage": [
           {
@@ -1773,33 +1791,7 @@
               "start": "manual",
               "managedUser": "web",
               "process": {
-                "artifact": "caddy",
                 "executable": "daylight",
-                "files": [
-                  {
-                    "path": "daylight",
-                    "executable": true
-                  },
-                  {
-                    "path": "caddy",
-                    "executable": true
-                  },
-                  {
-                    "path": "LICENSE"
-                  },
-                  {
-                    "path": "README.md"
-                  },
-                  {
-                    "path": "CADDY-README.md"
-                  },
-                  {
-                    "path": "examples/site.json"
-                  },
-                  {
-                    "path": "site/index.html"
-                  }
-                ],
                 "arguments": [
                   {
                     "literal": "version"
@@ -2004,10 +1996,36 @@
                   "memoryBytes": 134217728,
                   "cpuMillis": 500,
                   "pids": 64
-                }
+                },
+                "bundle": "caddy"
               }
             }
-          ]
+          ],
+          "package": {
+            "artifact": "daylight",
+            "bundle": "caddy",
+            "dependencies": [
+              {
+                "artifact": "caddy",
+                "version": "2.11.4",
+                "files": [
+                  {
+                    "source": "caddy",
+                    "path": "caddy",
+                    "executable": true
+                  },
+                  {
+                    "source": "LICENSE",
+                    "path": "LICENSE.caddy"
+                  },
+                  {
+                    "source": "README.md",
+                    "path": "CADDY-README.md"
+                  }
+                ]
+              }
+            ]
+          }
         }
       },
       "services": [
