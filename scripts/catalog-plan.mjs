@@ -127,8 +127,7 @@ export async function preparePublication(env = process.env, run = execute, verif
   if (request.kind === undefined) validateRequest(request, registry);
   else if (request.kind === "migrate-v5") {
     if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.CATALOG_STORAGE_LAYOUT !== "unified") throw new Error("The v5 migration requires a protected manual run against unified storage");
-  }
-  else if (request.kind !== "reviewed") throw new Error("Unsupported publication request");
+  } else if (request.kind !== "reviewed") throw new Error("Unsupported publication request");
   const reviewedBytes = readFileSync("catalog/catalog.json");
   let customBytes = readFileSync("catalog/target-custom.json");
   if (!customBytes.length || customBytes.length > 16384) throw new Error("Invalid reviewed target custom size");

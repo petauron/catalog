@@ -7,11 +7,12 @@ import { sha256 } from "./release-source.mjs";
 const commit = "a".repeat(40), recipesSHA256 = "b".repeat(64);
 const now = new Date("2026-09-26T00:00:00Z");
 const reviewed = { schemaVersion: 3, apps: [{ id: "pulse", version: "0.1.0-alpha.4", images: [{ name: "pulse", reference: "old" }] }] };
-function setup({ draft = false, expired = false } = {}) {
-  const target = Buffer.from(JSON.stringify({ catalog: reviewed, expiresAt: expired ? "2026-09-25T00:00:00Z" : "2026-10-03T00:00:00Z" }));
+function setup({ draft = false, expired = false, signedCatalog = reviewed, sourceCatalog = signedCatalog } = {}) {
+  const target = Buffer.from(JSON.stringify({ catalog: signedCatalog, expiresAt: expired ? "2026-09-25T00:00:00Z" : "2026-10-03T00:00:00Z" }));
   const digest = sha256(target);
-  const inputCatalog = Buffer.from(JSON.stringify(reviewed));
+  const inputCatalog = Buffer.from(JSON.stringify(sourceCatalog));
   const bundle = { schemaVersion: 1, revision: 7, commit, catalogSHA256: sha256(inputCatalog), inputCatalog: inputCatalog.toString("base64"), request: { kind: "reviewed" }, recipesSHA256, files: Object.fromEntries(Object.entries({ "publication-state.json": JSON.stringify({ revision: 7, channel: "stable", sha256: digest }), "manifest-history.json": '{"pulse":{"0.1.0-alpha.4":"digest"}}', [`targets/${digest}.stable.json`]: target, "timestamp.json": "{}", "7.targets.json": "{}", "7.snapshot.json": "{}" }).map(([name, bytes]) => [name, Buffer.from(bytes).toString("base64")])) };
+  if (signedCatalog.schemaVersion === 5) bundle.files["deployment-history.json"] = Buffer.from('{"pulse":{"0.1.0-alpha.4#1":"digest"}}').toString("base64");
   return { releases: [{ tag_name: "catalog-r7", target_commitish: commit, draft }], bundles: new Map([["catalog-r7", bundle]]), commit, request: { kind: "reviewed" }, reviewed, recipesSHA256, now };
 }
 
@@ -21,10 +22,22 @@ test("allocates monotonic revisions under the serialized workflow", () => {
   assert.throws(() => choosePlan({ ...setup(), releases: [] }), /existing history/);
 });
 
+test("the v5 migration uses the signed v4 deployment and later requests inherit v5", () => {
+  const stableV4 = { ...reviewed, schemaVersion: 4 };
+  const migration = choosePlan({ ...setup({ signedCatalog: stableV4 }), request: { kind: "migrate-v5" } });
+  assert.equal(migration.directoryV5, true);
+  assert.equal(migration.migrate, true);
+  assert.deepEqual(migration.candidate, stableV4);
+  const next = choosePlan(setup({ signedCatalog: { schemaVersion: 5 }, sourceCatalog: stableV4 }));
+  assert.equal(next.directoryV5, true);
+  assert.equal(next.migrate, false);
+  assert.deepEqual(next.active, stableV4);
+});
+
 test("catalog publication isolates unprivileged discovery from protected signing", () => {
   const workflow = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8");
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /options:\s*\[release,\s*reviewed,\s*reconcile\]/);
+  assert.match(workflow, /options:\s*\[release,\s*reviewed,\s*migrate-v5,\s*reconcile\]/);
   assert.match(workflow, /repository_dispatch:\s*\n\s*types:\s*\[catalog-reconcile\]/);
   assert.match(workflow, /(^|\n)\s*schedule:\s*\n\s*-\s*cron:\s*"17 \*\/6 \* \* \*"/);
   assert.match(workflow, /CATALOG_AUTOPUBLISH_DISABLED/);
