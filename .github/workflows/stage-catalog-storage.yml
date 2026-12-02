@@ -6,6 +6,10 @@ on:
         description: Exact current signed catalog revision approved for copying
         type: string
         required: true
+      from_revision:
+        description: Reviewed revision at the unified destination for a forward copy
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -40,6 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG_REVISION: ${{ inputs.revision }}
+          CATALOG_FROM_REVISION: ${{ inputs.from_revision }}
           CATALOG_VERIFY: ${{ runner.temp }}/catalog-verify
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
