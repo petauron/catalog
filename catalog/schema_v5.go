@@ -112,32 +112,51 @@ func CompileDirectoryV5(source Catalog) (DirectoryV5, error) {
 // ParseDirectoryV5 validates the wire format and resolves stable to the typed
 // recipes used by the existing validation and artifact tooling.
 func ParseDirectoryV5(payload []byte) ([]AppManifest, error) {
+	value, err := parseCatalogV5(payload)
+	return value.Apps, err
+}
+
+func parseCatalogV5(payload []byte) (Catalog, error) {
 	if int64(len(payload)) > MaxEnvelopeBytes {
-		return nil, errors.New("catalog: v5 payload exceeds size limits")
+		return Catalog{}, errors.New("catalog: v5 payload exceeds size limits")
 	}
 	var directory DirectoryV5
 	if err := decodeStrictJSON(payload, &directory); err != nil {
-		return nil, fmt.Errorf("catalog: decode v5 payload: %w", err)
+		return Catalog{}, fmt.Errorf("catalog: decode v5 payload: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.UseNumber()
-	var raw any
+	var raw map[string]any
 	if err := decoder.Decode(&raw); err != nil {
-		return nil, err
+		return Catalog{}, err
 	}
 	if err := rejectJSONNull("catalog", raw); err != nil {
-		return nil, err
+		return Catalog{}, err
 	}
-	return directory.stableApps()
+	releases, _ := raw["releases"].([]any)
+	for index, value := range releases {
+		release, ok := value.(map[string]any)
+		if !ok {
+			return Catalog{}, fmt.Errorf("catalog: release %d must be an object", index)
+		}
+		if err := validateAppJSONShape(release, index); err != nil {
+			return Catalog{}, err
+		}
+	}
+	generatedAt, err := time.Parse(time.RFC3339Nano, directory.GeneratedAt)
+	if err != nil || generatedAt.IsZero() || generatedAt.UTC().Format(time.RFC3339Nano) != directory.GeneratedAt {
+		return Catalog{}, errors.New("catalog: generatedAt must be canonical RFC3339 UTC")
+	}
+	apps, err := directory.stableApps()
+	if err != nil {
+		return Catalog{}, err
+	}
+	return Catalog{SchemaVersion: SchemaVersionV5, GeneratedAt: generatedAt.UTC(), Apps: apps}, nil
 }
 
 func (d DirectoryV5) stableApps() ([]AppManifest, error) {
 	if d.SchemaVersion != SchemaVersionV5 {
 		return nil, fmt.Errorf("catalog: unsupported directory schema version %d", d.SchemaVersion)
-	}
-	generatedAt, err := time.Parse(time.RFC3339Nano, d.GeneratedAt)
-	if err != nil || generatedAt.IsZero() || generatedAt.UTC().Format(time.RFC3339Nano) != d.GeneratedAt {
-		return nil, errors.New("catalog: generatedAt must be canonical RFC3339 UTC")
 	}
 	if d.Packages == nil || d.Releases == nil || len(d.Channels) != 1 || d.Channels[0].Name != "stable" || d.Channels[0].Entries == nil {
 		return nil, errors.New("catalog: v5 requires packages, releases and one stable channel")

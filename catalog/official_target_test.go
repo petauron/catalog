@@ -68,6 +68,40 @@ func TestOfficialTargetAcceptance(t *testing.T) {
 	}
 }
 
+func TestOfficialV5TargetPreservesSchemaAndTrust(t *testing.T) {
+	source := validCatalog()
+	directory, err := CompileDirectoryV5(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseCatalog(payload); err == nil {
+		t.Fatal("custom catalog accepted the official v5 wire format")
+	}
+	now := time.Date(2026, 9, 11, 0, 0, 0, 0, time.UTC)
+	target := OfficialTarget{Source: OfficialSourceIdentity, Channel: "stable", Revision: 3, GeneratedAt: now, ExpiresAt: now.Add(time.Hour), Catalog: payload}
+	encode := func(value OfficialTarget) []byte {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	value, accepted, err := ValidateOfficialTarget(encode(target), "stable", OfficialAcceptance{Channel: "stable", Revision: 2}, now)
+	if err != nil || value.SchemaVersion != SchemaVersionV5 || !value.GeneratedAt.Equal(source.GeneratedAt) ||
+		len(value.Apps) != len(source.Apps) || accepted.Revision != 3 {
+		t.Fatalf("v5 acceptance failed: schema=%d acceptance=%+v err=%v", value.SchemaVersion, accepted, err)
+	}
+	target.Channel = "preview"
+	if _, _, err := ValidateOfficialTarget(encode(target), "preview", OfficialAcceptance{}, now); err == nil {
+		t.Fatal("stable directory accepted for a different TUF channel")
+	}
+}
+
 func TestOfficialTargetRejectsAmbiguousProperties(t *testing.T) {
 	payload, err := MarshalCatalog(validCatalog())
 	if err != nil {

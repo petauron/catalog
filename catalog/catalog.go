@@ -482,49 +482,56 @@ func validateCatalogJSONShape(payload []byte) error {
 		if !ok {
 			return fmt.Errorf("catalog: app %d must be an object", appIndex)
 		}
-		configValue, exists := app["config"]
-		if !exists {
-			return fmt.Errorf("catalog: config is required for app %d", appIndex)
+		if err := validateAppJSONShape(app, appIndex); err != nil {
+			return err
 		}
-		config, ok := configValue.([]any)
+	}
+	return nil
+}
+
+func validateAppJSONShape(app map[string]any, appIndex int) error {
+	configValue, exists := app["config"]
+	if !exists {
+		return fmt.Errorf("catalog: config is required for app %d", appIndex)
+	}
+	config, ok := configValue.([]any)
+	if !ok {
+		return fmt.Errorf("catalog: config for app %d must be an array", appIndex)
+	}
+	for fieldIndex, fieldValue := range config {
+		field, ok := fieldValue.(map[string]any)
 		if !ok {
-			return fmt.Errorf("catalog: config for app %d must be an array", appIndex)
+			return fmt.Errorf("catalog: config field %d in app %d must be an object", fieldIndex, appIndex)
 		}
-		for fieldIndex, fieldValue := range config {
-			field, ok := fieldValue.(map[string]any)
-			if !ok {
-				return fmt.Errorf("catalog: config field %d in app %d must be an object", fieldIndex, appIndex)
-			}
-			for _, property := range []string{"required", "secret"} {
-				if _, exists := field[property]; !exists {
-					return fmt.Errorf("catalog: %s is required for config field %d in app %d", property, fieldIndex, appIndex)
-				}
+		for _, property := range []string{"required", "secret"} {
+			if _, exists := field[property]; !exists {
+				return fmt.Errorf("catalog: %s is required for config field %d in app %d", property, fieldIndex, appIndex)
 			}
 		}
-		servicesValue, exists := app["services"]
-		if !exists {
-			continue
-		}
-		services, ok := servicesValue.([]any)
+	}
+	servicesValue, exists := app["services"]
+	if !exists {
+		return nil
+	}
+	services, ok := servicesValue.([]any)
+	if !ok {
+		return fmt.Errorf("catalog: services for app %d must be an array", appIndex)
+	}
+	for serviceIndex, serviceValue := range services {
+		service, ok := serviceValue.(map[string]any)
 		if !ok {
-			return fmt.Errorf("catalog: services for app %d must be an array", appIndex)
+			return fmt.Errorf("catalog: service %d in app %d must be an object", serviceIndex, appIndex)
 		}
-		for serviceIndex, serviceValue := range services {
-			service, ok := serviceValue.(map[string]any)
-			if !ok {
-				return fmt.Errorf("catalog: service %d in app %d must be an object", serviceIndex, appIndex)
+		for _, property := range []string{"healthPath", "hostPortField"} {
+			if value, exists := service[property]; exists && value == "" {
+				return fmt.Errorf("catalog: %s cannot be empty for service %d in app %d", property, serviceIndex, appIndex)
 			}
-			for _, property := range []string{"healthPath", "hostPortField"} {
-				if value, exists := service[property]; exists && value == "" {
-					return fmt.Errorf("catalog: %s cannot be empty for service %d in app %d", property, serviceIndex, appIndex)
-				}
-			}
-			if value, exists := service["defaultHostPort"]; exists {
-				if number, ok := value.(json.Number); ok {
-					parsed, parseErr := number.Float64()
-					if parseErr == nil && parsed == 0 {
-						return fmt.Errorf("catalog: defaultHostPort cannot be zero for service %d in app %d", serviceIndex, appIndex)
-					}
+		}
+		if value, exists := service["defaultHostPort"]; exists {
+			if number, ok := value.(json.Number); ok {
+				parsed, parseErr := number.Float64()
+				if parseErr == nil && parsed == 0 {
+					return fmt.Errorf("catalog: defaultHostPort cannot be zero for service %d in app %d", serviceIndex, appIndex)
 				}
 			}
 		}

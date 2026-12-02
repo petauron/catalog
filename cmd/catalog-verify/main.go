@@ -52,8 +52,5 @@ func run(args []string) error {
 	if result.State.Acceptance.Revision != *revision || result.State.Acceptance.SHA256 != *hash {
 		return errors.New("catalog-verify: published revision or target hash does not match the approved release")
 	}
-	if err := catalog.ValidateCatalog(result.Catalog); err != nil {
-		return err
-	}
 	return json.NewEncoder(os.Stdout).Encode(result.State.Acceptance)
 }
