@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/petauron/catalog/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### Features
+
+* add content-addressed distribution ([#293](https://github.com/petauron/catalog/issues/293)) ([3cee54d](https://github.com/petauron/catalog/commit/3cee54d10f378299b5253298e730b54b745e2bdd)), closes [#290](https://github.com/petauron/catalog/issues/290)
+
 ## [0.10.0](https://github.com/petauron/catalog/compare/v0.9.0...v0.10.0) (2026-12-02)
 
 
