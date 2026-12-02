@@ -186,6 +186,11 @@ jobs:
           ref: 6b7d40f4e4dd92b5595b04cc0cf43d5aa51e9566
           path: vastora-consumer
           persist-credentials: false
+      - if: steps.scope.outputs.go == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vastora-consumer/go.mod
+          cache: false
       - name: Validate production recipe with the reviewed consumer
         if: steps.scope.outputs.go == 'true'
         run: |
