@@ -74,7 +74,7 @@
         "enabled": true
       },
       "artifactApps": ["daylight"],
-      "artifactName": "caddy",
+      "artifactName": "site",
       "archivePrefix": "daylight"
     }
   }

@@ -28,7 +28,9 @@ func validateNativeServices(app AppManifest, caps map[string]bool) error {
 	if b.Namespace != "" && !runtimeName.MatchString(b.Namespace) {
 		return errors.New("catalog: invalid native service namespace")
 	}
-	if len(b.Services) < 1 || len(b.Services) > 16 || b.Users == nil || len(b.Users) > 16 {
+	contentOnly := packaged && caps["shared-caddy"] && caps["shared-caddy-files"] &&
+		len(b.Services) == 0 && len(b.Users) == 0 && len(r.Storage) == 0 && len(b.Package.Dependencies) == 0
+	if b.Services == nil || (!contentOnly && len(b.Services) < 1) || len(b.Services) > 16 || b.Users == nil || len(b.Users) > 16 {
 		return errors.New("catalog: native services exceed resource bounds")
 	}
 	users := map[string]bool{}

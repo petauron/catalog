@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +61,22 @@ func TestPublishedSchemasCompileAndValidateV4Fixtures(t *testing.T) {
 	}
 	if err := runtimeSchema.Validate(nativeValue); err != nil {
 		t.Fatal("native services schema rejected valid contract", err)
+	}
+	contentOnly := `{"kind":"native","version":3,"requiredCapabilities":["native-services","shared-caddy","shared-caddy-files","native-packages"],"nativeServices":{"namespace":"daylight","users":[],"services":[],"package":{"artifact":"daylight","bundle":"site"}}}`
+	contentValue, err := jsonschema.UnmarshalJSON(strings.NewReader(contentOnly))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeSchema.Validate(contentValue); err != nil {
+		t.Fatal("runtime schema rejected valid zero-service content-only native v3 contract", err)
+	}
+	invalidEmpty := `{"kind":"native","version":3,"requiredCapabilities":["native-services","native-packages"],"nativeServices":{"users":[],"services":[],"package":{"artifact":"app","bundle":"bundle"}}}`
+	invalidEmptyValue, err := jsonschema.UnmarshalJSON(strings.NewReader(invalidEmpty))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeSchema.Validate(invalidEmptyValue); err == nil {
+		t.Fatal("runtime schema accepted zero-service native v3 contract without shared-caddy-files")
 	}
 	for _, name := range []string{"catalog.json", "testdata/v4/valid-catalog.json", "testdata/v4/valid/integer-decimal.json", "testdata/v4/valid/integer-exponent.json"} {
 		raw, err := os.ReadFile(name)
