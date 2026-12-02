@@ -202,6 +202,25 @@ func addNativePackageFile(files map[string]NativePackageFile, file NativePackage
 	return nil
 }
 
+// ReadNativePackage verifies one standalone native package archive (digest,
+// manifest.json, per-member digests/modes, and ELF target architecture) without
+// executing any member.
+func ReadNativePackage(artifact Artifact, load func(Artifact) ([]byte, error)) ([]NativePackageFile, error) {
+	if load == nil {
+		return nil, errors.New("catalog: archive loader is required")
+	}
+	files, err := readNativePackageArtifact(artifact, load)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]NativePackageFile, 0, len(files))
+	for _, file := range files {
+		result = append(result, file)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	return result, nil
+}
+
 func readNativePackageArtifact(artifact Artifact, load func(Artifact) ([]byte, error)) (map[string]NativePackageFile, error) {
 	return readNativeArchive(artifact, load, nil)
 }

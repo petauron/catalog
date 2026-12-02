@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { nativeMirrorURL, readDaylightSplitMirror, senlunAgentMirrorURL, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunAgentMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
+import { nativeMirrorURL, readDaylightStaticMirror, senlunAgentMirrorURL, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunAgentMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const execute = (command, args, { maxBuffer = 8 * 1024 * 1024, timeout = 180000 } = {}) =>
@@ -37,7 +37,7 @@ export function validateRequest(request, registry) {
   const artifactApps = artifactAppIds(rule);
   if (request.tag.includes("-") && rule.allowPrerelease !== true) throw new Error("Prerelease is not permitted by source policy");
   if (rule.archivePrefix === "daylight") {
-    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "caddy" || artifactApps.join(",") !== "daylight") throw new Error("Invalid Daylight source policy");
+    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "site" || artifactApps.join(",") !== "daylight") throw new Error("Invalid Daylight source policy");
     return rule;
   }
   if (!/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(rule.image) || !appIdPattern.test(rule.imageApp ?? "") || !rule.imageName || !rule.artifactName || artifactApps.length === 0 || artifactApps.some(id => !appIdPattern.test(id))) throw new Error("Application has invalid recipe mapping policy");
@@ -233,48 +233,23 @@ function verifyDaylightArchive(location, siteTree, run) {
   }
 }
 
-function applyDaylightSplitPackage(app, verified) {
+function applyDaylightStaticPackage(app, verified) {
   const runtime = app.runtime;
-  const services = runtime?.nativeServices?.services;
-  const process = services?.[0]?.process;
   if (runtime?.kind !== "native" || runtime.version !== 3 ||
-      services?.length !== 1 || services[0].name !== "web" || services[0].start !== "manual" ||
-      process?.executable !== "caddy" || process.bundle !== "caddy" ||
       !runtime.requiredCapabilities?.includes("shared-caddy")) {
     throw new Error("Reviewed Daylight runtime identity changed");
   }
   for (const capability of [daylightFilesCapability, "native-packages"]) {
     if (!runtime.requiredCapabilities.includes(capability)) runtime.requiredCapabilities.push(capability);
   }
-  runtime.nativeServices.package = {
-    artifact: "daylight", bundle: "caddy", dependencies: [{
-      artifact: "caddy", version: verified.caddyVersion, files: [
-        { source: "caddy", path: "caddy", executable: true },
-        { source: "LICENSE", path: "LICENSE.caddy" },
-        { source: "README.md", path: "CADDY-README.md" },
-      ],
-    }],
+  delete runtime.storage;
+  runtime.nativeServices = {
+    namespace: "daylight",
+    users: [],
+    services: [],
+    package: { artifact: "daylight", bundle: "site" },
   };
   app.artifacts = verified.artifacts;
-}
-
-function verifyCaddyArchive(location, version, architecture, lock, work, run) {
-  const name = `caddy_${version}_linux_${architecture}.tar.gz`;
-  const upstreamURL = `https://github.com/caddyserver/caddy/releases/download/v${version}/${name}`;
-  if (lock?.url !== upstreamURL || !sha256Pattern.test(lock.sha256 ?? "")) throw new Error("Invalid locked Caddy source");
-  const limit = 64 * 1024 * 1024;
-  const upstream = run("curl", ["--fail", "--silent", "--show-error", "--location",
-    "--proto", "=https", "--proto-redir", "=https", "--max-time", "60",
-    "--max-filesize", String(limit), upstreamURL], { maxBuffer: limit });
-  if (sha256(upstream) !== lock.sha256) throw new Error("Upstream Caddy archive does not match its source lock");
-  const upstreamPath = path.join(work, name);
-  writeFileSync(upstreamPath, upstream, { mode: 0o600, flag: "wx" });
-  const actual = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
-  if (!isDeepStrictEqual(actual, ["LICENSE", "README.md", "caddy", "manifest.json"])) throw new Error("Unexpected Caddy archive members");
-  for (const member of ["caddy", "LICENSE", "README.md"]) {
-    const readMember = archive => run("tar", ["-xOzf", archive, member], { maxBuffer: limit, timeout: 30000 });
-    if (!readMember(location).equals(readMember(upstreamPath))) throw new Error(`Caddy member differs from pinned upstream: ${member}`);
-  }
 }
 
 async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror = true }) {
@@ -296,7 +271,6 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   if (gates.length !== 1 || gates[0].status !== "completed" || gates[0].conclusion !== "success") throw new Error("Daylight release pull request did not pass its required CI gate");
 
   const manifest = JSON.parse(readSourceFile(api, ".release-please-manifest.json", request.sha));
-  const caddy = JSON.parse(readSourceFile(api, "release/caddy.json", request.sha));
   if (manifest["."] !== version || readSourceFile(api, "version.txt", request.sha).trim() !== version) throw new Error("Daylight release version differs from checked source");
   const architectures = ["amd64", "arm64"];
   const siteArchive = `daylight-${request.tag}.tar.gz`;
@@ -314,20 +288,12 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   const metadata = name => readAsset(asset(name, 65536), 65536);
   const inventory = JSON.parse(metadata("release.json"));
   const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
-  if (!Object.hasOwn(inventory, "dependencies")) throw new Error("Daylight release requires split package dependencies");
-  const dependency = inventory.dependencies?.caddy;
-  if (!versionPattern.test(caddy.version ?? "") ||
-      Object.keys(inventory.dependencies ?? {}).join(",") !== "caddy" || dependency?.version !== caddy.version) {
-    throw new Error("Daylight release Caddy dependency differs from checked source");
-  }
-  const caddyNames = architectures.map(arch => `caddy-v${caddy.version}-linux-${arch}.tar.gz`);
-  const archiveNames = [siteArchive, ...caddyNames];
-  if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [...archiveNames, "SHA256SUMS", "release.json"].sort())) {
+  if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [siteArchive, "SHA256SUMS", "release.json"].sort())) {
     throw new Error("Unexpected Daylight release inventory");
   }
-  if (inventory.version !== version || inventory.caddy !== caddy.version ||
-      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) ||
-      !isDeepStrictEqual(Object.keys(dependency?.archives ?? {}).sort(), caddyNames) || sums.size !== archiveNames.length) {
+  if (!isDeepStrictEqual(Object.keys(inventory).sort(), ["archives", "version"]) ||
+      inventory.version !== version ||
+      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) || sums.size !== 1) {
     throw new Error("Daylight release metadata differs from checked source or archive inventory");
   }
   const siteTree = daylightSourceTree(api, request.sha);
@@ -339,32 +305,19 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
     throw new Error("Daylight release archive checksum mismatch");
   }
   const { url: siteURL, bytes: siteBytes } = verifyMirror
-    ? await readDaylightSplitMirror("daylight", version, null, siteDigest, siteItem.size)
+    ? await readDaylightStaticMirror(version, siteDigest, siteItem.size)
     : { url: siteItem.browser_download_url, bytes: readAsset(siteItem, 64 * 1024 * 1024) };
   const siteLocation = path.join(work, siteArchive);
   writeFileSync(siteLocation, siteBytes, { mode: 0o600, flag: "wx" });
   verifyDaylightArchive(siteLocation, siteTree, runCommand);
 
-  const artifacts = [];
-  const stagedFiles = [];
-  for (const [index, architecture] of architectures.entries()) {
-    artifacts.push({ name: "daylight", operatingSystem: "linux", architecture, url: siteURL, sha256: siteDigest, format: "tar.gz" });
-    stagedFiles.push({ name: siteArchive, architecture, component: "daylight", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation });
-
-    const name = caddyNames[index];
-    const item = asset(name, 64 * 1024 * 1024);
-    const digest = sums.get(name);
-    if (!digest || digest !== dependency.archives[name] || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
-    const { url, bytes } = verifyMirror
-      ? await readDaylightSplitMirror("caddy", caddy.version, architecture, digest, item.size)
-      : { url: item.browser_download_url, bytes: readAsset(item, 64 * 1024 * 1024) };
-    const location = path.join(work, name);
-    writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
-    artifacts.push({ name: "caddy", operatingSystem: "linux", architecture, url, sha256: digest, format: "tar.gz" });
-    stagedFiles.push({ name, architecture, component: "caddy", componentVersion: caddy.version, sha256: digest, size: item.size, location });
-    verifyCaddyArchive(location, caddy.version, architecture, caddy.archives?.[architecture], work, runCommand);
-  }
-  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree), caddyVersion: caddy.version };
+  const artifacts = architectures.map(architecture => ({
+    name: "daylight", operatingSystem: "linux", architecture, url: siteURL, sha256: siteDigest, format: "tar.gz",
+  }));
+  const stagedFiles = architectures.map(architecture => ({
+    name: siteArchive, architecture, component: "daylight", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation,
+  }));
+  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree) };
 }
 
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {
@@ -652,8 +605,7 @@ export function applyRelease(catalog, verified, rule) {
       if (!image) throw new Error("Reviewed image mapping is missing");
       image.reference = verified.image;
     } else if (rule.archivePrefix === "daylight") {
-      if (!verified.caddyVersion) throw new Error("Daylight release requires a verified Caddy dependency");
-      applyDaylightSplitPackage(app, verified);
+      applyDaylightStaticPackage(app, verified);
     } else if (rule.archivePrefix === "glivela" && verified.dependencyVersions) {
       applyGlivelaSplitPackage(app, verified);
     } else if (isIndependentAgent && verified.independentAgent) {
