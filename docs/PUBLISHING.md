@@ -30,6 +30,32 @@ the new address. Its stored stable-channel trust and revision state continue to
 apply. The legacy layout remains the publication default until the cutover.
 Installing/upgrading an application still requires an administrator's action.
 
+### Schema 5 payload
+
+The schema 5 directory contains `packages`, `releases`, and `channels`.
+Packages carry the app's name, description, license, and configuration labels.
+Releases carry the version and package revision together with typed runtime,
+artifacts, images, host access, service definitions, and configuration inputs.
+Native runtime v3 keeps one application archive per platform and locks external
+dependencies in the release's existing runtime declarations.
+
+The initial directory has a single `stable` channel with one entry per
+package. Each entry binds the package ID, version, and package revision to
+the SHA-256 of its canonical release JSON. The digest includes deployment
+fields and canonical configuration defaults. Package presentation stays in
+the same signed target and can change without changing the release digest.
+
+```sh
+go run ./cmd/catalog compile-v5 --catalog catalog/catalog.json > directory-v5.json
+go run ./cmd/catalog-check --schema 5 --catalog directory-v5.json
+```
+
+These tools compile and check an unsigned candidate from reviewed schema 4
+recipe source. The official TUF reader accepts both schema versions and
+retains the verified payload's schema in its recipe view. Custom signed
+envelopes continue to use schema 4. The live publisher continues to send
+schema 4 while the protected history and deployed readers are migrated.
+
 ## Release request contract
 
 The protected `publish.yml` workflow supports manual `workflow_dispatch` (`release`,

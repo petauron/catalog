@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -63,6 +64,37 @@ func runCatalogWithIO(arguments []string, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintf(stdout, "valid catalog: %d app(s)\n", len(parsed.Apps))
 		return nil
+	case "compile-v5":
+		flags := flag.NewFlagSet("catalog compile-v5", flag.ContinueOnError)
+		flags.SetOutput(stderr)
+		input := flags.String("catalog", "", "reviewed schema 4 recipe source file")
+		if err := flags.Parse(arguments[1:]); err != nil {
+			return err
+		}
+		if *input == "" || flags.NArg() != 0 {
+			return errors.New("--catalog is required")
+		}
+		payload, err := os.ReadFile(*input)
+		if err != nil {
+			return fmt.Errorf("read catalog: %w", err)
+		}
+		source, err := catalog.ParseCatalog(payload)
+		if err != nil {
+			return err
+		}
+		directory, err := catalog.CompileDirectoryV5(source)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(directory)
+		if err != nil {
+			return err
+		}
+		if _, err := catalog.ParseDirectoryV5(raw); err != nil {
+			return err
+		}
+		_, err = stdout.Write(append(raw, '\n'))
+		return err
 	case "sign":
 		flags := flag.NewFlagSet("catalog sign", flag.ContinueOnError)
 		flags.SetOutput(stderr)

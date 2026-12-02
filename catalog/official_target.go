@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -42,7 +43,29 @@ type OfficialAcceptance struct {
 }
 
 func ValidateOfficialTarget(raw []byte, channel string, previous OfficialAcceptance, now time.Time) (Catalog, OfficialAcceptance, error) {
-	return validateOfficialTargetWith(raw, channel, previous, now, ParseCatalog)
+	return validateOfficialTargetWith(raw, channel, previous, now, func(payload []byte) (Catalog, error) {
+		value, err := ParseOfficialCatalog(payload)
+		if err == nil && value.SchemaVersion == SchemaVersionV5 && channel != "stable" {
+			return Catalog{}, errors.New("catalog: official target and directory channels differ")
+		}
+		return value, err
+	})
+}
+
+// ParseOfficialCatalog reads the payload of an already authenticated TUF
+// target. Its result is a recipe view with the original wire schema number.
+// Custom signed envelopes continue to use ParseCatalog.
+func ParseOfficialCatalog(payload []byte) (Catalog, error) {
+	var header struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(payload, &header); err != nil {
+		return Catalog{}, fmt.Errorf("catalog: decode official payload: %w", err)
+	}
+	if header.SchemaVersion == SchemaVersionV5 {
+		return parseCatalogV5(payload)
+	}
+	return ParseCatalog(payload)
 }
 
 // ValidateLegacyOfficialTarget is used only by the schema 3 compatibility
