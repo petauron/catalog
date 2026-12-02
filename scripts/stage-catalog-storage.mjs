@@ -1,13 +1,68 @@
 #!/usr/bin/env node
 // Copy the approved public repository byte-for-byte, without signing keys.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { unpackPublication, validatePublication, verifyLedgerAsset } from "./publish-catalog.mjs";
-import { catalogPublicFile, catalogStoragePrefix, uploadCatalog } from "./upload-catalog-r2.mjs";
+import { catalogPublicFile, catalogStoragePrefix } from "./upload-catalog-r2.mjs";
 
-export function stageCatalogStorage(env = process.env, run = execFileSync) {
+const execFileAsync = promisify(execFile);
+const COPY_CONCURRENCY = 12;
+
+async function runBounded(items, concurrency, worker) {
+  let next = 0;
+  let failure;
+  async function loop() {
+    while (!failure) {
+      const index = next++;
+      if (index >= items.length) return;
+      try {
+        await worker(items[index], index);
+      } catch (error) {
+        failure = error;
+        return;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, loop));
+  if (failure) throw failure;
+}
+
+function collectValidatedFiles(directory) {
+  if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) {
+    throw new Error("Invalid staging directory");
+  }
+  const files = [];
+  for (const entry of readdirSync(directory)) {
+    if (entry === "publication-state.json" || entry === "manifest-history.json") continue;
+    const local = path.join(directory, entry);
+    if (entry === "targets") {
+      if (!lstatSync(local).isDirectory() || lstatSync(local).isSymbolicLink()) {
+        throw new Error("Invalid target directory");
+      }
+      for (const target of readdirSync(local)) files.push(`targets/${target}`);
+    } else {
+      files.push(entry);
+    }
+  }
+  for (const name of files) {
+    if (!catalogPublicFile(name)) throw new Error("Unexpected publication file");
+    const stat = lstatSync(path.join(directory, name));
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 5 * 1024 * 1024) {
+      throw new Error("Invalid publication file");
+    }
+  }
+  if (!files.includes("timestamp.json") || !files.some(name => name.startsWith("targets/")) ||
+      !files.some(name => name.endsWith(".root.json")) || !files.some(name => name.endsWith(".snapshot.json")) ||
+      !files.some(name => name.endsWith(".targets.json"))) {
+    throw new Error("Incomplete publication");
+  }
+  return files;
+}
+
+export async function stageCatalogStorage(env = process.env, run = execFileSync) {
   const { GITHUB_REPOSITORY: repository, GITHUB_REF: ref, CATALOG_REVISION: expected,
     CATALOG_VERIFY: verifier, RUNNER_TEMP: temp, R2_BUCKET_NAME: bucket, R2_ENDPOINT: endpoint } = env;
   if (repository !== "petauron/catalog" || ref !== "refs/heads/main" || !temp || !verifier ||
@@ -17,12 +72,20 @@ export function stageCatalogStorage(env = process.env, run = execFileSync) {
     throw new Error("Storage copy requires protected main and an exact reviewed revision");
   }
   const work = mkdtempSync(path.join(temp, "catalog-storage-"));
+  const verifyDir = path.join(work, "verify");
+  mkdirSync(verifyDir);
   const source = catalogStoragePrefix("legacy");
   const target = catalogStoragePrefix("unified");
   const locator = "https://downloads.petauron.com";
   const execute = (command, args) => run(command, args, { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 40 * 1024 * 1024 });
-  const aws = (...args) => execute("aws", ["--cli-connect-timeout", "10", "--cli-read-timeout", "60",
-    "s3api", ...args, "--bucket", bucket, "--endpoint-url", endpoint, "--no-cli-pager"]);
+  const awsArgs = args => ["--cli-connect-timeout", "10", "--cli-read-timeout", "60",
+    "s3api", ...args, "--bucket", bucket, "--endpoint-url", endpoint, "--no-cli-pager"];
+  const aws = (...args) => execute("aws", awsArgs(args));
+  const awsAsync = async (...args) => {
+    if (run !== execFileSync) return run("aws", awsArgs(args), { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 40 * 1024 * 1024 });
+    const { stdout } = await execFileAsync("aws", awsArgs(args), { maxBuffer: 40 * 1024 * 1024 });
+    return stdout;
+  };
   const tag = `catalog-r${expected}`;
   try {
     const releases = JSON.parse(execute("gh", ["api", "--paginate", "--slurp", `repos/${repository}/releases?per_page=100`])).flat();
@@ -56,9 +119,11 @@ export function stageCatalogStorage(env = process.env, run = execFileSync) {
       return;
     }
     const inventory = JSON.parse(aws("list-objects-v2", "--prefix", `${source}/`));
+    if (inventory.IsTruncated) throw new Error("Legacy catalog inventory was truncated");
     const publicObjects = (inventory.Contents ?? []).filter(object => object.Key.startsWith(`${source}/`) &&
       catalogPublicFile(object.Key.slice(source.length + 1)) && object.Key !== `${source}/timestamp.json`);
     if (publicObjects.length > 10000) throw new Error("Unexpected public metadata inventory size");
+    const downloads = [];
     for (const object of publicObjects) {
       const name = object.Key.slice(source.length + 1);
       const file = path.join(directory, name);
@@ -66,13 +131,42 @@ export function stageCatalogStorage(env = process.env, run = execFileSync) {
       if (!Number.isSafeInteger(object.Size) || object.Size < 1 || object.Size > 5 * 1024 * 1024 || !object.ETag) {
         throw new Error("Invalid legacy metadata object");
       }
-      aws("get-object", "--key", object.Key, "--if-match", object.ETag, file);
+      downloads.push({ key: object.Key, etag: object.ETag, file });
     }
-    uploadCatalog({ directory, bucket, endpoint, layout: "unified", bootstrap: true,
-      beforeActivate: () => {
-        if (sourceTimestamp() !== sourceETag) throw new Error("Legacy timestamp changed during staging");
-      },
-    }, run);
+    await runBounded(downloads, COPY_CONCURRENCY, async ({ key, etag, file }) => {
+      await awsAsync("get-object", "--key", key, "--if-match", etag, file);
+    });
+    const files = collectValidatedFiles(directory);
+    const immutableFiles = files.filter(name => name !== "timestamp.json").sort();
+    await runBounded(immutableFiles, COPY_CONCURRENCY, async (name, index) => {
+      const local = path.join(directory, name);
+      const expectedBytes = readFileSync(local);
+      const key = `${target}/${name}`;
+      const contentType = name.endsWith(".js") ? "text/javascript" : name.endsWith(".css") ? "text/css" : "application/json";
+      const readback = path.join(verifyDir, `obj-${index}`);
+      let existed = false;
+      try {
+        try {
+          await awsAsync("put-object", "--key", key, "--body", local, "--if-none-match", "*",
+            "--content-type", contentType, "--cache-control", "public,max-age=31536000,immutable");
+        } catch {
+          existed = true;
+        }
+        await awsAsync("get-object", "--key", key, readback);
+        if (!readFileSync(readback).equals(expectedBytes)) {
+          throw new Error(existed ? "Immutable catalog object conflicts with published bytes" : "Uploaded catalog bytes did not verify");
+        }
+      } finally {
+        rmSync(readback, { force: true });
+      }
+    });
+    if (sourceTimestamp() !== sourceETag) throw new Error("Legacy timestamp changed during staging");
+    const timestampKey = `${target}/timestamp.json`;
+    aws("put-object", "--key", timestampKey, "--body", path.join(directory, "timestamp.json"),
+      "--if-none-match", "*", "--content-type", "application/json", "--cache-control", "no-cache,max-age=0,must-revalidate");
+    const active = path.join(verifyDir, "active-timestamp.json");
+    aws("get-object", "--key", timestampKey, active);
+    if (!readFileSync(active).equals(timestamp)) throw new Error("Catalog activation was not confirmed");
     execute(verifier, ["--origin", `${locator}/${target}/`, ...verifyArgs]);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -80,6 +174,6 @@ export function stageCatalogStorage(env = process.env, run = execFileSync) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  try { stageCatalogStorage(); }
+  try { await stageCatalogStorage(); }
   catch { console.error("Catalog storage copy did not verify. Check the revision and leave both publishers in their current layout."); process.exitCode = 1; }
 }
