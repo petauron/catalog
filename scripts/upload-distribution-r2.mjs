@@ -106,13 +106,14 @@ export function uploadDistributionBlob({ file, sha256, bucket, endpoint }, run =
   }
 }
 
-export async function verifyPublicDistributionBlob({ key, sha256, size }, fetcher = fetch) {
+export async function verifyPublicDistributionBlob({ key, sha256, size, timeoutMs = 120000 }, fetcher = fetch) {
   if (!hashPattern.test(sha256 ?? "") || key !== "blobs/sha256/" + sha256 ||
-      !Number.isSafeInteger(size) || size <= 0) {
+      !Number.isSafeInteger(size) || size <= 0 ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 8 * 60 * 1000) {
     throw new Error("Invalid public-blob receipt");
   }
   const response = await fetcher("https://downloads.petauron.com/" + key,
-    { redirect: "error", signal: AbortSignal.timeout(120000) });
+    { redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
   if (response.status !== 200 || !response.body || Number(response.headers.get("content-length") ?? 0) > size) {
     await response.body?.cancel();
     throw new Error("Public blob is unavailable or oversized");

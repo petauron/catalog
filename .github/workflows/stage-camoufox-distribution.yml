@@ -31,7 +31,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       vars.CATALOG_PRODUCTION_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     environment: catalog-signing
     permissions:
       actions: read

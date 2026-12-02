@@ -14,9 +14,10 @@ const sha256Pattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-alpha\.(0|[1-9][0-9]*)$/;
 const platformNames = { "macos-x64": ["darwin", "macOS"], "windows-x64": ["windows", "Windows"] };
 const archiveLimit = 256 * 1024 * 1024;
+const archiveTimeoutMs = 8 * 60 * 1000;
 
-async function getBytes(url, output, limit) {
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(180000) });
+async function getBytes(url, output, limit, timeoutMs = archiveTimeoutMs) {
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
   if (response.status !== 200 || !response.body || Number(response.headers.get("content-length") ?? 0) > limit) {
     await response.body?.cancel();
     throw new Error("Published Runtime object is unavailable or oversized");
@@ -39,7 +40,7 @@ async function getBytes(url, output, limit) {
 
 async function prepare(directory, version, digest) {
   const manifest = path.join(directory, "source.json");
-  const source = await getBytes(origin + "/" + product + "/latest/manifest.json", manifest, 65536);
+  const source = await getBytes(origin + "/" + product + "/latest/manifest.json", manifest, 65536, 30000);
   if (source.sha256 !== digest) throw new Error("Published Runtime manifest differs from approval");
   const input = JSON.parse(readFileSync(manifest, "utf8"));
   const tag = "v" + version;
@@ -77,7 +78,7 @@ async function stageArchive(directory, blob, env) {
   const result = uploadDistributionBlob({ file, sha256: blob.sha256,
     bucket: env.R2_BUCKET_NAME, endpoint: env.R2_ENDPOINT });
   if (result.size !== blob.size) throw new Error("Staged Runtime archive size differs");
-  await verifyPublicDistributionBlob(result);
+  await verifyPublicDistributionBlob({ ...result, timeoutMs: archiveTimeoutMs });
 }
 
 async function stageWindowsBuild(mode, directory, version, blob, env) {
