@@ -14,6 +14,14 @@ root, copies historical public metadata by exact key, verifies each immutable
 object readback, then activates the copied timestamp if the legacy timestamp
 still matches. It uses the original signed bytes and the existing ledger.
 
+For an empty unified prefix, leave `from_revision` empty. To advance an existing
+unified copy, set `from_revision` to its reviewed public revision and
+`revision` to the current legacy revision. The workflow verifies both releases
+and both public TUF chains before copying. It verifies each copied object and
+replaces the unified timestamp only if its ETag still matches the reviewed
+destination. If the destination already serves the requested revision, the
+workflow verifies it and exits without writing.
+
 Coordinate the stage job and the publisher change in the same cutover window.
 After the new origin verifies, set `CATALOG_STORAGE_LAYOUT` to `unified` in
 `catalog-signing`. New publications compare and conditionally replace the

@@ -64,12 +64,17 @@ function collectValidatedFiles(directory) {
 
 export async function stageCatalogStorage(env = process.env, run = execFileSync) {
   const { GITHUB_REPOSITORY: repository, GITHUB_REF: ref, CATALOG_REVISION: expected,
+    CATALOG_FROM_REVISION: fromRevision = "",
     CATALOG_VERIFY: verifier, RUNNER_TEMP: temp, R2_BUCKET_NAME: bucket, R2_ENDPOINT: endpoint } = env;
   if (repository !== "petauron/catalog" || ref !== "refs/heads/main" || !temp || !verifier ||
       !/^[1-9][0-9]*$/.test(expected ?? "") || !Number.isSafeInteger(Number(expected)) ||
       !/^[a-z0-9][a-z0-9.-]+$/.test(bucket ?? "") ||
       !/^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(endpoint ?? "")) {
     throw new Error("Storage copy requires protected main and an exact reviewed revision");
+  }
+  if (fromRevision && (!/^[1-9][0-9]*$/.test(fromRevision) ||
+      !Number.isSafeInteger(Number(fromRevision)) || Number(fromRevision) >= Number(expected))) {
+    throw new Error("The reviewed destination revision must be lower than the source revision");
   }
   const work = mkdtempSync(path.join(temp, "catalog-storage-"));
   const verifyDir = path.join(work, "verify");
@@ -86,17 +91,22 @@ export async function stageCatalogStorage(env = process.env, run = execFileSync)
     const { stdout } = await execFileAsync("aws", awsArgs(args), { maxBuffer: 40 * 1024 * 1024 });
     return stdout;
   };
-  const tag = `catalog-r${expected}`;
   try {
     const releases = JSON.parse(execute("gh", ["api", "--paginate", "--slurp", `repos/${repository}/releases?per_page=100`])).flat();
     const latest = releases.filter(release => /^catalog-r[1-9][0-9]*$/.test(release.tag_name))
       .sort((a, b) => Number(b.tag_name.slice(9)) - Number(a.tag_name.slice(9)))[0];
-    if (!latest || latest.draft || latest.tag_name !== tag) throw new Error("The reviewed revision is no longer the active released ledger head");
-    const bytes = execute("gh", ["release", "download", tag, "--pattern", "catalog-publication.json", "--output", "-", "--repo", repository]);
-    verifyLedgerAsset(latest, bytes);
-    const bundle = JSON.parse(bytes);
-    const accepted = validatePublication(bundle);
-    if (bundle.revision !== Number(expected) || bundle.commit !== latest.target_commitish) throw new Error("Ledger identity differs");
+    if (!latest || latest.draft || latest.tag_name !== `catalog-r${expected}`) {
+      throw new Error("The reviewed revision is no longer the active released ledger head");
+    }
+    const readLedger = (release, revision) => {
+      const bytes = execute("gh", ["release", "download", release.tag_name, "--pattern", "catalog-publication.json", "--output", "-", "--repo", repository]);
+      verifyLedgerAsset(release, bytes);
+      const bundle = JSON.parse(bytes);
+      const accepted = validatePublication(bundle);
+      if (bundle.revision !== Number(revision) || bundle.commit !== release.target_commitish) throw new Error("Ledger identity differs");
+      return { bundle, accepted };
+    };
+    const { bundle, accepted } = readLedger(latest, expected);
     const directory = path.join(work, "stage");
     unpackPublication(bundle, directory);
     const verifyArgs = ["--root", "catalog/trust/1.root.json", "--revision", expected, "--sha256", accepted.sha256];
@@ -111,12 +121,31 @@ export async function stageCatalogStorage(env = process.env, run = execFileSync)
     execute(verifier, ["--origin", `${locator}/${source}/`, ...verifyArgs]);
     execute(verifier, ["--directory", directory, ...verifyArgs]);
     const destination = path.join(work, "destination-timestamp.json");
-    try { aws("get-object", "--key", `${target}/timestamp.json`, destination); }
-    catch (error) { if (!/\(NoSuchKey\)/.test(String(error.stderr ?? ""))) throw error; }
-    if (existsSync(destination)) {
-      if (!readFileSync(destination).equals(timestamp)) throw new Error("Unified timestamp already refers to another revision");
-      execute(verifier, ["--origin", `${locator}/${target}/`, ...verifyArgs]);
-      return;
+    let destinationETag = "";
+    try {
+      const result = JSON.parse(aws("get-object", "--key", `${target}/timestamp.json`, destination));
+      if (!/^"[a-zA-Z0-9-]+"$/.test(result.ETag ?? "")) throw new Error("Unified timestamp is missing a valid ETag");
+      destinationETag = result.ETag;
+    } catch (error) {
+      if (!/\(NoSuchKey\)/.test(String(error.stderr ?? ""))) throw error;
+    }
+    if (destinationETag) {
+      const destinationTimestamp = readFileSync(destination);
+      if (destinationTimestamp.equals(timestamp)) {
+        execute(verifier, ["--origin", `${locator}/${target}/`, ...verifyArgs]);
+        return;
+      }
+      if (!fromRevision) throw new Error("Unified timestamp already refers to another revision");
+      const previous = releases.find(release => release.tag_name === `catalog-r${fromRevision}` && !release.draft);
+      if (!previous) throw new Error("The reviewed destination ledger is not published");
+      const baseline = readLedger(previous, fromRevision);
+      if (!destinationTimestamp.equals(Buffer.from(baseline.bundle.files["timestamp.json"], "base64"))) {
+        throw new Error("Unified timestamp differs from the reviewed destination ledger");
+      }
+      execute(verifier, ["--origin", `${locator}/${target}/`, "--root", "catalog/trust/1.root.json",
+        "--revision", fromRevision, "--sha256", baseline.accepted.sha256]);
+    } else if (fromRevision) {
+      throw new Error("The reviewed destination timestamp does not exist");
     }
     const inventory = JSON.parse(aws("list-objects-v2", "--prefix", `${source}/`));
     if (inventory.IsTruncated) throw new Error("Legacy catalog inventory was truncated");
@@ -163,7 +192,8 @@ export async function stageCatalogStorage(env = process.env, run = execFileSync)
     if (sourceTimestamp() !== sourceETag) throw new Error("Legacy timestamp changed during staging");
     const timestampKey = `${target}/timestamp.json`;
     aws("put-object", "--key", timestampKey, "--body", path.join(directory, "timestamp.json"),
-      "--if-none-match", "*", "--content-type", "application/json", "--cache-control", "no-cache,max-age=0,must-revalidate");
+      ...(destinationETag ? ["--if-match", destinationETag] : ["--if-none-match", "*"]),
+      "--content-type", "application/json", "--cache-control", "no-cache,max-age=0,must-revalidate");
     const active = path.join(verifyDir, "active-timestamp.json");
     aws("get-object", "--key", timestampKey, active);
     if (!readFileSync(active).equals(timestamp)) throw new Error("Catalog activation was not confirmed");
@@ -175,5 +205,5 @@ export async function stageCatalogStorage(env = process.env, run = execFileSync)
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   try { await stageCatalogStorage(); }
-  catch { console.error("Catalog storage copy did not verify. Check the revision and leave both publishers in their current layout."); process.exitCode = 1; }
+  catch { console.error("Catalog storage copy did not verify. Check the reviewed source and destination revisions before changing either origin."); process.exitCode = 1; }
 }
