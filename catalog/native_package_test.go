@@ -104,10 +104,6 @@ func TestNativePackageStaticContentOnlyAndStandaloneRead(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].Path != "site/index.html" || files[0].Executable {
 		t.Fatalf("unexpected static assembly result: %v, %v", files, err)
 	}
-	app.Runtime.RequiredCapabilities = []string{"native-services", NativePackageCapability}
-	if err := ValidateRuntime(app); err == nil {
-		t.Fatal("zero-service package accepted without shared-caddy-files capability")
-	}
 
 	var program bytes.Buffer
 	header := elf.Header64{Machine: uint16(elf.EM_AARCH64), Type: uint16(elf.ET_EXEC), Version: 1, Ehsize: 64}
@@ -115,8 +111,25 @@ func TestNativePackageStaticContentOnlyAndStandaloneRead(t *testing.T) {
 	if err := binary.Write(&program, binary.LittleEndian, header); err != nil {
 		t.Fatal(err)
 	}
-	caddyArchive := packageTestArchive(t, "caddy", program.Bytes(), true)
-	caddyDigest := sha256.Sum256(caddyArchive)
+	execArchive := packageTestArchive(t, "caddy", program.Bytes(), true)
+	execDigest := sha256.Sum256(execArchive)
+	appWithExec := app
+	appWithExec.Artifacts = []Artifact{{
+		Name: "daylight", URL: "https://downloads.example.invalid/daylight-v1.0.0.tar.gz",
+		SHA256: hex.EncodeToString(execDigest[:]), Format: "tar.gz",
+		OperatingSystem: target.OS, Architecture: target.Architecture,
+	}}
+	if _, err := AssembleNativePackage(appWithExec, target, func(Artifact) ([]byte, error) { return execArchive, nil }); err == nil || !strings.Contains(err.Error(), "cannot contain executable") {
+		t.Fatalf("executable member in content-only package was accepted: %v", err)
+	}
+
+	app.Runtime.RequiredCapabilities = []string{"native-services", NativePackageCapability}
+	if err := ValidateRuntime(app); err == nil {
+		t.Fatal("zero-service package accepted without shared-caddy-files capability")
+	}
+
+	caddyArchive := execArchive
+	caddyDigest := execDigest
 	caddyArtifact := Artifact{
 		Name: "caddy", URL: "https://downloads.example.invalid/caddy.tar.gz",
 		SHA256: hex.EncodeToString(caddyDigest[:]), Format: "tar.gz",
@@ -129,6 +142,19 @@ func TestNativePackageStaticContentOnlyAndStandaloneRead(t *testing.T) {
 	caddyArtifact.Architecture = platform.AMD64
 	if _, err := ReadNativePackage(caddyArtifact, func(Artifact) ([]byte, error) { return caddyArchive, nil }); err == nil {
 		t.Fatal("wrong-architecture standalone archive accepted")
+	}
+	loaded := false
+	failLoad := func(Artifact) ([]byte, error) { loaded = true; return caddyArchive, nil }
+	for _, bad := range []Artifact{
+		{Name: "caddy", OperatingSystem: "darwin", Architecture: "arm64", Format: "tar.gz", SHA256: hex.EncodeToString(caddyDigest[:])},
+		{Name: "caddy", OperatingSystem: "linux", Architecture: "arm64", Format: "raw", SHA256: hex.EncodeToString(caddyDigest[:])},
+		{Name: "caddy", OperatingSystem: "linux", Architecture: "arm64", Format: "tar.gz", StripComponents: 1, SHA256: hex.EncodeToString(caddyDigest[:])},
+		{Name: "caddy", OperatingSystem: "linux", Architecture: "arm64", Format: "tar.gz", SHA256: "not-a-digest"},
+	} {
+		loaded = false
+		if _, err := ReadNativePackage(bad, failLoad); err == nil || loaded {
+			t.Fatalf("invalid metadata %+v was not rejected before load (err=%v, loaded=%v)", bad, err, loaded)
+		}
 	}
 }
 

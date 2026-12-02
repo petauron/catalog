@@ -176,6 +176,13 @@ func AssembleNativePackage(app AppManifest, target platform.Target, load func(Ar
 			}
 		}
 	}
+	if len(app.Runtime.NativeServices.Services) == 0 {
+		for _, file := range files {
+			if file.Executable {
+				return nil, fmt.Errorf("catalog: content-only native package cannot contain executable %q", file.Path)
+			}
+		}
+	}
 	for _, service := range app.Runtime.NativeServices.Services {
 		if !files[service.Process.Executable].Executable {
 			return nil, fmt.Errorf("catalog: service %q must name a verified executable in the assembled bundle", service.Name)
@@ -208,6 +215,15 @@ func addNativePackageFile(files map[string]NativePackageFile, file NativePackage
 func ReadNativePackage(artifact Artifact, load func(Artifact) ([]byte, error)) ([]NativePackageFile, error) {
 	if load == nil {
 		return nil, errors.New("catalog: archive loader is required")
+	}
+	if _, err := platform.Parse(artifact.OperatingSystem, artifact.Architecture); err != nil {
+		return nil, err
+	}
+	if artifact.Format != "tar.gz" || artifact.StripComponents != 0 {
+		return nil, errors.New("catalog: native package archive must be tar.gz with no path stripping")
+	}
+	if !validDistributionSHA256(artifact.SHA256) {
+		return nil, errors.New("catalog: native package archive requires a valid sha256 digest")
 	}
 	files, err := readNativePackageArtifact(artifact, load)
 	if err != nil {
