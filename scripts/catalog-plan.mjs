@@ -42,7 +42,7 @@ export function catalogFromBundle(bundle) {
   return { catalog, directoryV5, expiresAt: target.expiresAt, custom };
 }
 
-export function mergeReviewedRecipes(reviewed, active) {
+export function mergeReviewedRecipes(reviewed, active, directoryV5 = false) {
   const next = structuredClone(reviewed);
   for (const [index, app] of next.apps.entries()) {
     const previous = active?.apps.find(item => item.id === app.id) ??
@@ -53,6 +53,21 @@ export function mergeReviewedRecipes(reviewed, active) {
     // bumped packageRevision/digest fix. The signer rejects unbumped mutations.
     // Only overlay coordinates when source recipes lag an automatic release.
     if (app.version === previous.version) continue;
+    if (directoryV5 && previous.id === app.id) {
+      const current = structuredClone(previous);
+      current.name = app.name;
+      current.description = app.description;
+      current.license = app.license;
+      const presentation = new Map(app.config.map(field => [field.key, field]));
+      for (const field of current.config) {
+        const reviewedField = presentation.get(field.key);
+        if (!reviewedField) continue;
+        field.label = reviewedField.label;
+        field.description = reviewedField.description;
+      }
+      next.apps[index] = current;
+      continue;
+    }
     // Split archives and their file mappings are one signed deployment
     // identity. An older reviewed recipe cannot overlay just their URLs.
     if (previous.id === app.id && previous.runtime?.kind === "native" && previous.runtime.version === 3) {
@@ -93,7 +108,8 @@ export function choosePlan({ releases, bundles, commit, request, reviewed, recip
   if (!Number.isSafeInteger(revision + 1)) throw new Error("Publication revision exhausted");
   const migrate = request.kind === "migrate-v5" && !directoryV5;
   if (migrate && active.schemaVersion !== 4) throw new Error("The v5 migration requires a published schema 4 catalog");
-  return { revision: revision + 1, resume: false, active, activeCustom, candidate: migrate ? structuredClone(active) : mergeReviewedRecipes(reviewed, active), request, recipesSHA256, directoryV5: directoryV5 || migrate, migrate };
+  const candidate = migrate ? structuredClone(active) : mergeReviewedRecipes(reviewed, active, directoryV5);
+  return { revision: revision + 1, resume: false, active, activeCustom, candidate, request, recipesSHA256, directoryV5: directoryV5 || migrate, migrate };
 }
 
 export async function preparePublication(env = process.env, run = execute, verify = verifyRelease) {

@@ -23,15 +23,25 @@ test("allocates monotonic revisions under the serialized workflow", () => {
 });
 
 test("the v5 migration uses the signed v4 deployment and later requests inherit v5", () => {
-  const stableV4 = { ...reviewed, schemaVersion: 4 };
+  const stableV4 = structuredClone({ ...reviewed, schemaVersion: 4 });
   const migration = choosePlan({ ...setup({ signedCatalog: stableV4 }), request: { kind: "migrate-v5" } });
   assert.equal(migration.directoryV5, true);
   assert.equal(migration.migrate, true);
   assert.deepEqual(migration.candidate, stableV4);
-  const next = choosePlan(setup({ signedCatalog: { schemaVersion: 5 }, sourceCatalog: stableV4 }));
+  stableV4.apps[0].version = "0.1.0-alpha.5";
+  stableV4.apps[0].config = [{ key: "url", required: true, label: "Old label" }];
+  const afterMigration = setup({ signedCatalog: { schemaVersion: 5 }, sourceCatalog: stableV4 });
+  afterMigration.reviewed = structuredClone({ ...reviewed, schemaVersion: 4 });
+  afterMigration.reviewed.apps[0].description = "New summary";
+  afterMigration.reviewed.apps[0].config = [{ key: "url", required: false, label: "New label" }];
+  const next = choosePlan(afterMigration);
   assert.equal(next.directoryV5, true);
   assert.equal(next.migrate, false);
   assert.deepEqual(next.active, stableV4);
+  assert.equal(next.candidate.apps[0].version, "0.1.0-alpha.5");
+  assert.equal(next.candidate.apps[0].description, "New summary");
+  assert.equal(next.candidate.apps[0].config[0].label, "New label");
+  assert.equal(next.candidate.apps[0].config[0].required, true);
 });
 
 test("catalog publication isolates unprivileged discovery from protected signing", () => {
