@@ -24,7 +24,10 @@ try {
     }).join(",");
     signers[role] = [];
   }
-  const result = spawnSync(process.execPath, ["scripts/catalog-job.mjs"], { stdio: "inherit", env: process.env });
+  const jobs = { catalog: "scripts/catalog-job.mjs", distribution: "scripts/publish-distribution.mjs" };
+  const job = process.argv[2] ?? "catalog";
+  if (process.argv.length > 3 || !Object.hasOwn(jobs, job)) throw new Error("Invalid protected signing job");
+  const result = spawnSync(process.execPath, [jobs[job]], { stdio: "inherit", env: process.env });
   if (result.status !== 0 || result.error) throw new Error("Publication failed");
 } catch {
   console.error("Protected catalog signing job did not complete; no key material is included in diagnostics.");

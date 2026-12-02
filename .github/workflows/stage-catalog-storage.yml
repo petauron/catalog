@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   stage:
-    if: github.repository == 'petauron/catalog' && github.ref == 'refs/heads/main'
+    if: github.repository == 'petauron/catalog' && github.ref == 'refs/heads/main' && vars.CATALOG_DISTRIBUTION_ENABLED != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: catalog-signing

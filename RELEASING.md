@@ -29,9 +29,9 @@ predicate separately pins the original product commit and exact recovery attempt
 both commits need successful real CI. See `docs/PUBLISHING.md` for the gates.
 
 The next source version PR is maintained only when the checked main tree has
-source changes since the last source release tag. Catalog manifests, reviewed
-runtime recipes, existing recipe-pin assertions and a
-Glivela UI checkout-ref-only change are catalog inputs, not source releases.
+source changes since the last source release tag. Catalog-only inputs include
+manifests, `catalog/distribution.json`, reviewed runtime recipes, existing
+recipe-pin assertions, and a Glivela UI checkout-ref-only change.
 A mixed change or an unrecognized path still requests a source version PR. If
 the release tag or comparison cannot be verified, the usual release flow runs.
 This selection does not change CI or the separately dispatched signed catalog.

@@ -29,6 +29,9 @@ func main() {
 func run(args []string) error {
 	f := flag.NewFlagSet("catalog-publish", flag.ContinueOnError)
 	input := f.String("catalog", "catalog/catalog.json", "reviewed catalog JSON")
+	distributionInput := f.String("distribution-input", "", "reviewed content-addressed target directory")
+	distributionSource := f.String("distribution-source", "", "reviewed content-addressed release source JSON")
+	distributionRenew := f.String("distribution-renew", "", "previous published distribution repository to renew")
 	legacyV3 := f.Bool("legacy-v3", false, "publish schema 3 for the deployed Vastora consumer")
 	directoryV5 := f.Bool("directory-v5", false, "compile reviewed schema 4 recipes into the official schema 5 directory")
 	rootPath := f.String("root", "", "independently approved root JSON")
@@ -51,6 +54,21 @@ func run(args []string) error {
 	}
 	if f.NArg() != 0 || *output == "" || *rootPath == "" || *bootstrap == (*previousPath != "") {
 		return errors.New("catalog-publish: root, new output, and exactly one of bootstrap/previous are required")
+	}
+	distributionModes := 0
+	for _, mode := range []string{*distributionInput, *distributionSource, *distributionRenew} {
+		if mode != "" {
+			distributionModes++
+		}
+	}
+	if distributionModes != 0 {
+		if distributionModes != 1 || (*distributionRenew != "" && *previousPath == "") {
+			return errors.New("catalog-publish: choose distribution input, source, or renewal with previous state")
+		}
+		if *legacyV3 || *directoryV5 || *historyPath != "" || *deploymentHistoryPath != "" || *uiBundlePath != "" || *uiStylePath != "" || *customPath != "" {
+			return errors.New("catalog-publish: distribution targets supply the complete release graph")
+		}
+		return stageDistribution(*distributionInput, *distributionSource, *distributionRenew, *rootPath, *previousPath, *output, *revision, keyFiles)
 	}
 	if (*legacyV3 && *directoryV5) || (*deploymentHistoryPath != "" && (!*directoryV5 || *previousPath == "")) {
 		return errors.New("catalog-publish: incompatible directory and history options")
@@ -161,15 +179,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	signers := map[string][]signature.Signer{}
-	for role, paths := range keyFiles {
-		for _, path := range strings.Split(*paths, ",") {
-			signer, err := loadSigner(path)
-			if err != nil {
-				return fmt.Errorf("catalog-publish: could not load protected %s signer", role)
-			}
-			signers[role] = append(signers[role], signer)
-		}
+	signers, err := loadRoleSigners(keyFiles)
+	if err != nil {
+		return err
 	}
 	if (*uiBundlePath == "") != (*uiStylePath == "") {
 		return errors.New("catalog-publish: UI script and stylesheet must be supplied together")
@@ -259,11 +271,19 @@ func run(args []string) error {
 			return err
 		}
 	}
-	if err := os.Mkdir(*output, 0700); err != nil {
+	if err := writeStagedFiles(*output, files); err != nil {
+		return err
+	}
+	fmt.Printf("Prepared catalog revision %d; publish immutable objects before timestamp.json.\n", *revision)
+	return nil
+}
+
+func writeStagedFiles(output string, files map[string][]byte) error {
+	if err := os.Mkdir(output, 0700); err != nil {
 		return err
 	}
 	for name, raw := range files {
-		path := filepath.Join(*output, name)
+		path := filepath.Join(output, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
@@ -271,8 +291,21 @@ func run(args []string) error {
 			return err
 		}
 	}
-	fmt.Printf("Prepared catalog revision %d; publish immutable objects before timestamp.json.\n", *revision)
 	return nil
+}
+
+func loadRoleSigners(keyFiles map[string]*string) (map[string][]signature.Signer, error) {
+	signers := map[string][]signature.Signer{}
+	for role, paths := range keyFiles {
+		for _, path := range strings.Split(*paths, ",") {
+			signer, err := loadSigner(path)
+			if err != nil {
+				return nil, fmt.Errorf("catalog-publish: could not load protected %s signer", role)
+			}
+			signers[role] = append(signers[role], signer)
+		}
+	}
+	return signers, nil
 }
 
 func loadSigner(path string) (signature.Signer, error) {

@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 const catalogInputs = new Set([
   "catalog/catalog.json",
   "catalog/catalog-v3.json",
+  "catalog/distribution.json",
   "scripts/glivela-dual-runtime.test.mjs",
   "scripts/product-brand.test.mjs",
   "scripts/senulun-runtime-brand.test.mjs",

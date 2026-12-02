@@ -1,0 +1,83 @@
+name: Stage published Camoufox Runtime
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed published Runtime version without the leading v
+        type: string
+        required: true
+      manifest_sha256:
+        description: SHA-256 of the exact published manifest for the alpha channel
+        type: string
+        required: false
+      windows_build_sha256:
+        description: SHA-256 from the reviewed OMIM Windows build lock
+        type: string
+        required: false
+      windows_build_size:
+        description: Byte size from the reviewed OMIM Windows build lock
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: official-camoufox-distribution
+  queue: max
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: >-
+      github.repository == 'petauron/catalog' &&
+      github.ref == 'refs/heads/main' &&
+      vars.CATALOG_PRODUCTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: catalog-signing
+    permissions:
+      actions: read
+      contents: read
+    env:
+      CATALOG_PRODUCTION_ENABLED: ${{ vars.CATALOG_PRODUCTION_ENABLED }}
+      REVIEWED_RUNTIME_VERSION: ${{ inputs.version }}
+      REVIEWED_RUNTIME_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+      REVIEWED_WINDOWS_BUILD_SHA256: ${{ inputs.windows_build_sha256 }}
+      REVIEWED_WINDOWS_BUILD_SIZE: ${{ inputs.windows_build_size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Verify the protected publisher and approved public bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected' | grep -qx true
+          gh api "repos/$GITHUB_REPOSITORY/environments/catalog-signing" |
+            jq -e '.deployment_branch_policy.protected_branches == true' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and
+                .path == ".github/workflows/ci.yml" and .event == "push")]
+              | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' >/dev/null
+          node scripts/stage-camoufox-distribution.mjs prepare
+      - name: Stage and read back immutable Runtime archives
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_BUCKET_NAME: ${{ vars.CATALOG_R2_BUCKET_NAME }}
+          R2_ENDPOINT: https://${{ vars.CATALOG_CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          node scripts/stage-camoufox-distribution.mjs upload > "$RUNNER_TEMP/camoufox-release-input.json"
+          {
+            printf '%s\n' '### Verified Camoufox Runtime input' '```json'
+            cat "$RUNNER_TEMP/camoufox-release-input.json"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary Runtime files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/camoufox-signed-distribution" "$RUNNER_TEMP/camoufox-release-input.json"

@@ -267,6 +267,12 @@ func referenceV5(release ReleaseV5) (ReleaseReferenceV5, error) {
 // DeploymentSHA256V5 derives the identity of an app's deployment fields.
 // The recipe may come from a v4 or v5 official directory.
 func DeploymentSHA256V5(app AppManifest) (string, error) {
+	return DeploymentIdentitySHA256(app)
+}
+
+// DeploymentIdentitySHA256 preserves the established installation identity
+// across directory formats and excludes presentation-only changes.
+func DeploymentIdentitySHA256(app AppManifest) (string, error) {
 	canonical, err := CanonicalAppManifest(app)
 	if err != nil {
 		return "", err

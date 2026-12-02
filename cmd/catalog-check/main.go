@@ -30,6 +30,7 @@ func main() {
 func run(args []string) error {
 	f := flag.NewFlagSet("catalog-check", flag.ContinueOnError)
 	input := f.String("catalog", "catalog/catalog.json", "reviewed catalog")
+	distribution := f.String("distribution-source", "", "reviewed distribution source JSON")
 	rootDirectory := f.String("root-directory", "", "optional reviewed public root chain directory (1.root.json onward)")
 	customPath := f.String("target-custom", "", "optional reviewed TUF target custom metadata")
 	artifacts := f.Bool("artifacts", false, "download and verify public native assets and OCI manifests for both supported platforms")
@@ -44,6 +45,23 @@ func run(args []string) error {
 		if err := catalog.ValidateOfficialRootDirectory(*rootDirectory, time.Now().UTC()); err != nil {
 			return err
 		}
+	}
+	if *distribution != "" {
+		combined := false
+		f.Visit(func(option *flag.Flag) {
+			if option.Name != "distribution-source" && option.Name != "root-directory" {
+				combined = true
+			}
+		})
+		if combined {
+			return errors.New("catalog-check: distribution-source requires its own input mode")
+		}
+		raw, err := os.ReadFile(*distribution)
+		if err != nil {
+			return err
+		}
+		_, err = catalog.CompileDistribution(raw)
+		return err
 	}
 	raw, err := os.ReadFile(*input)
 	if err != nil {
