@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: Publish a verified release, reviewed recipe change, or run auto-reconcile
+        description: Publish a verified release, reviewed recipe change, migrate the directory to v5, or run auto-reconcile
         type: choice
-        options: [release, reviewed, reconcile]
+        options: [release, reviewed, migrate-v5, reconcile]
         default: release
       application:
         description: Reviewed source identifier (release only)
@@ -241,6 +241,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG_RECONCILED: ${{ needs.discover.result == 'success' }}
+          CATALOG_STORAGE_LAYOUT: ${{ vars.CATALOG_STORAGE_LAYOUT }}
           CATALOG_REQUEST_KIND: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.kind || needs.discover.outputs.kind }}
           CATALOG_APPLICATION: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.application || needs.discover.outputs.application }}
           CATALOG_SOURCE_TAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.tag || needs.discover.outputs.tag }}

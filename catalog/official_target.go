@@ -18,7 +18,7 @@ const OfficialLongLivedExpiry = "9999-12-31T23:59:59Z"
 
 // Distribution location is not a trust anchor: independent TUF verification
 // remains mandatory even when using the project's default download origin.
-const OfficialOrigin = "https://downloads.petauron.com/vastora/catalog/"
+const OfficialOrigin = "https://downloads.petauron.com/catalog/vastora/stable/"
 
 // OfficialTarget is a TUF target, not a self-authenticating signature envelope.
 // Callers must verify its exact bytes against trusted TUF metadata first.
