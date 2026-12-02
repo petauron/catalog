@@ -33,6 +33,7 @@ func run(args []string) error {
 	rootDirectory := f.String("root-directory", "", "optional reviewed public root chain directory (1.root.json onward)")
 	customPath := f.String("target-custom", "", "optional reviewed TUF target custom metadata")
 	artifacts := f.Bool("artifacts", false, "download and verify public native assets and OCI manifests for both supported platforms")
+	schema := f.Int("schema", catalog.SchemaVersion, "catalog payload schema to check (4 or 5)")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -48,12 +49,21 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	value, err := catalog.ParseCatalog(raw)
-	if err != nil {
-		return err
-	}
-	if err := catalog.ValidateCatalog(value); err != nil {
-		return err
+	var apps []catalog.AppManifest
+	switch *schema {
+	case catalog.SchemaVersion:
+		value, err := catalog.ParseCatalog(raw)
+		if err != nil {
+			return err
+		}
+		apps = value.Apps
+	case catalog.SchemaVersionV5:
+		apps, err = catalog.ParseDirectoryV5(raw)
+		if err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("catalog-check: unsupported schema version %d", *schema)
 	}
 	if *customPath != "" {
 		custom, err := os.ReadFile(*customPath)
@@ -64,7 +74,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := catalog.ValidateTargetCustomForApps(customValue, value.Apps); err != nil {
+		if err := catalog.ValidateTargetCustomForApps(customValue, apps); err != nil {
 			return err
 		}
 	}
@@ -74,7 +84,7 @@ func run(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	artifactClient := artifactHTTPClient()
-	for _, app := range value.Apps {
+	for _, app := range apps {
 		for _, artifact := range app.Artifacts {
 			if r := app.Runtime; r.Kind == "native" && r.Version == catalog.NativePackageVersion && artifact.Name != r.NativeServices.Package.Artifact {
 				continue // The main package check validates all dependencies for this platform.
