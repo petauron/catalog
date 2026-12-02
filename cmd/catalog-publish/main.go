@@ -30,9 +30,11 @@ func run(args []string) error {
 	f := flag.NewFlagSet("catalog-publish", flag.ContinueOnError)
 	input := f.String("catalog", "catalog/catalog.json", "reviewed catalog JSON")
 	legacyV3 := f.Bool("legacy-v3", false, "publish schema 3 for the deployed Vastora consumer")
+	directoryV5 := f.Bool("directory-v5", false, "compile reviewed schema 4 recipes into the official schema 5 directory")
 	rootPath := f.String("root", "", "independently approved root JSON")
 	previousPath := f.String("previous", "", "previous accepted publication state JSON")
 	historyPath := f.String("history", "", "protected complete manifest history (required with previous)")
+	deploymentHistoryPath := f.String("deployment-history", "", "protected deployment history from the previous schema 5 publication")
 	bootstrap := f.Bool("bootstrap", false, "explicit first publication; incompatible with --previous")
 	channel := f.String("channel", "stable", "catalog channel")
 	revision := f.Uint64("revision", 0, "strictly increasing publication revision")
@@ -50,8 +52,12 @@ func run(args []string) error {
 	if f.NArg() != 0 || *output == "" || *rootPath == "" || *bootstrap == (*previousPath != "") {
 		return errors.New("catalog-publish: root, new output, and exactly one of bootstrap/previous are required")
 	}
+	if (*legacyV3 && *directoryV5) || (*deploymentHistoryPath != "" && (!*directoryV5 || *previousPath == "")) {
+		return errors.New("catalog-publish: incompatible directory and history options")
+	}
 	var previous catalog.OfficialAcceptance
 	var history catalog.OfficialManifestHistory
+	var deployments catalog.OfficialManifestHistory
 	if (*previousPath != "") != (*historyPath != "") {
 		return errors.New("catalog-publish: previous acceptance and complete history must be supplied together")
 	}
@@ -73,8 +79,20 @@ func run(args []string) error {
 		if err := json.Unmarshal(raw, &history); err != nil {
 			return err
 		}
-		if len(history) == 0 {
+		if len(history) == 0 && *deploymentHistoryPath == "" {
 			return errors.New("catalog-publish: protected history is empty")
+		}
+	}
+	if *deploymentHistoryPath != "" {
+		raw, err := os.ReadFile(*deploymentHistoryPath)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &deployments); err != nil {
+			return err
+		}
+		if len(deployments) == 0 {
+			return errors.New("catalog-publish: protected deployment history is empty")
 		}
 	}
 	payload, err := os.ReadFile(*input)
@@ -99,9 +117,34 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		history, err = catalog.ExtendOfficialManifestHistory(history, value)
-		if err != nil {
-			return err
+		if *directoryV5 {
+			directory, err := catalog.CompileDirectoryV5(value)
+			if err != nil {
+				return err
+			}
+			payload, err = json.Marshal(directory)
+			if err != nil {
+				return err
+			}
+			value, err = catalog.ParseOfficialCatalog(payload)
+			if err != nil {
+				return err
+			}
+			deployments, err = catalog.ExtendOfficialDeploymentHistory(deployments, history, value)
+			if err != nil {
+				return err
+			}
+			if history == nil {
+				history = make(catalog.OfficialManifestHistory)
+			}
+			if len(deployments) == 0 {
+				return errors.New("catalog-publish: v5 requires at least one published deployment")
+			}
+		} else {
+			history, err = catalog.ExtendOfficialManifestHistory(history, value)
+			if err != nil {
+				return err
+			}
 		}
 		apps = value.Apps
 	}
@@ -209,6 +252,12 @@ func run(args []string) error {
 	files["manifest-history.json"], err = json.Marshal(history)
 	if err != nil {
 		return err
+	}
+	if *directoryV5 {
+		files["deployment-history.json"], err = json.Marshal(deployments)
+		if err != nil {
+			return err
+		}
 	}
 	if err := os.Mkdir(*output, 0700); err != nil {
 		return err

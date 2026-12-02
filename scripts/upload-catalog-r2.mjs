@@ -24,7 +24,7 @@ export function uploadCatalog({ directory, bucket, endpoint, previousETag, boots
   if (!lstatSync(directory).isDirectory() || lstatSync(directory).isSymbolicLink()) throw new Error("Invalid staging directory");
   const files = [];
   for (const entry of readdirSync(directory)) {
-    if (entry === "publication-state.json" || entry === "manifest-history.json") continue;
+    if (entry === "publication-state.json" || entry === "manifest-history.json" || entry === "deployment-history.json") continue;
     const local = path.join(directory, entry);
     if (entry === "targets") {
       if (!lstatSync(local).isDirectory() || lstatSync(local).isSymbolicLink()) throw new Error("Invalid target directory");

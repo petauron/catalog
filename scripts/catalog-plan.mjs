@@ -34,10 +34,12 @@ export function loadImportedLedger(directory) {
 export function catalogFromBundle(bundle) {
   const state = validatePublication(bundle);
   const target = JSON.parse(Buffer.from(bundle.files[`targets/${state.sha256}.stable.json`], "base64"));
-  if (!target.catalog?.apps || !Number.isFinite(Date.parse(target.expiresAt))) throw new Error("Ledger target has no catalog");
+  const directoryV5 = target.catalog?.schemaVersion === 5;
+  const catalog = directoryV5 ? JSON.parse(Buffer.from(bundle.inputCatalog, "base64")) : target.catalog;
+  if (!Array.isArray(catalog?.apps) || (directoryV5 && catalog.schemaVersion !== 4) || !Number.isFinite(Date.parse(target.expiresAt))) throw new Error("Ledger target has no catalog");
   const targets = JSON.parse(Buffer.from(bundle.files[`${state.revision}.targets.json`], "base64"));
   const custom = targets.signed?.targets?.["stable.json"]?.custom ?? null;
-  return { catalog: target.catalog, expiresAt: target.expiresAt, custom };
+  return { catalog, directoryV5, expiresAt: target.expiresAt, custom };
 }
 
 export function mergeReviewedRecipes(reviewed, active) {
@@ -81,15 +83,17 @@ export function choosePlan({ releases, bundles, commit, request, reviewed, recip
   const revision = Number(latest.tag_name.slice(9));
   if (!Number.isSafeInteger(revision) || revision < 1 || !bundles.has(latest.tag_name)) throw new Error("Invalid ledger high-water mark");
   const bundle = bundles.get(latest.tag_name);
-  const { catalog: active, expiresAt, custom: activeCustom } = catalogFromBundle(bundle);
+  const { catalog: active, directoryV5, expiresAt, custom: activeCustom } = catalogFromBundle(bundle);
   if (latest.draft) {
     if (!allowDraftResume) throw new Error("Pending draft blocks automated publication; operator recovery via workflow_dispatch required");
     if (latest.target_commitish !== commit || JSON.stringify(bundle.request) !== JSON.stringify(request) || bundle.recipesSHA256 !== recipesSHA256 || !bundle.inputCatalog) throw new Error("Pending publication blocks progress; rerun its original commit and request");
     if (Date.parse(expiresAt) <= now.getTime()) throw new Error("Pending signatures expired; operator recovery required, never re-sign this revision");
-    return { revision, resume: true, catalogBytes: Buffer.from(bundle.inputCatalog, "base64"), request, recipesSHA256 };
+    return { revision, resume: true, catalogBytes: Buffer.from(bundle.inputCatalog, "base64"), request, recipesSHA256, directoryV5, activeCustom };
   }
   if (!Number.isSafeInteger(revision + 1)) throw new Error("Publication revision exhausted");
-  return { revision: revision + 1, resume: false, active, activeCustom, candidate: mergeReviewedRecipes(reviewed, active), request, recipesSHA256 };
+  const migrate = request.kind === "migrate-v5" && !directoryV5;
+  if (migrate && active.schemaVersion !== 4) throw new Error("The v5 migration requires a published schema 4 catalog");
+  return { revision: revision + 1, resume: false, active, activeCustom, candidate: migrate ? structuredClone(active) : mergeReviewedRecipes(reviewed, active), request, recipesSHA256, directoryV5: directoryV5 || migrate, migrate };
 }
 
 export async function preparePublication(env = process.env, run = execute, verify = verifyRelease) {
@@ -121,14 +125,22 @@ export async function preparePublication(env = process.env, run = execute, verif
   const registry = JSON.parse(readFileSync("catalog/sources.json"));
   const request = env.CATALOG_REQUEST_KIND === "release" ? { application: env.CATALOG_APPLICATION, runId: env.CATALOG_SOURCE_RUN_ID, sha: env.CATALOG_SOURCE_SHA, tag: env.CATALOG_SOURCE_TAG } : { kind: env.CATALOG_REQUEST_KIND };
   if (request.kind === undefined) validateRequest(request, registry);
+  else if (request.kind === "migrate-v5") {
+    if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.CATALOG_STORAGE_LAYOUT !== "unified") throw new Error("The v5 migration requires a protected manual run against unified storage");
+  }
   else if (request.kind !== "reviewed") throw new Error("Unsupported publication request");
   const reviewedBytes = readFileSync("catalog/catalog.json");
-  const customBytes = readFileSync("catalog/target-custom.json");
+  let customBytes = readFileSync("catalog/target-custom.json");
   if (!customBytes.length || customBytes.length > 16384) throw new Error("Invalid reviewed target custom size");
-  const custom = JSON.parse(customBytes);
   console.log("Catalog preparation stage: reviewed-recipe-plan");
   const inputHash = sha256(Buffer.concat([Buffer.from(`catalog:${reviewedBytes.length}\n`), reviewedBytes, customBytes]));
   const plan = choosePlan({ releases: [...releases, ...imported.map(item => item.release)], bundles, commit: env.GITHUB_SHA, request, reviewed: JSON.parse(reviewedBytes), recipesSHA256: inputHash, allowDraftResume: env.GITHUB_EVENT_NAME === "workflow_dispatch" && env.CATALOG_RECONCILED !== "true" });
+  if (request.kind === "migrate-v5") {
+    if (!plan.migrate && !plan.resume) return { noop: true };
+    if (!plan.activeCustom) throw new Error("The v5 migration cannot omit the current signed custom metadata");
+    customBytes = Buffer.from(JSON.stringify(plan.activeCustom));
+  }
+  const custom = JSON.parse(customBytes);
   let verifiedGlivela = null;
   if (!plan.resume) {
     if (!request.kind) {
@@ -151,7 +163,7 @@ export async function preparePublication(env = process.env, run = execute, verif
       plan.candidate = applyRelease(plan.candidate, verified, rule);
     }
     const changed = JSON.stringify(plan.candidate.apps) !== JSON.stringify(plan.active.apps) || JSON.stringify(custom) !== JSON.stringify(plan.activeCustom);
-    if (!changed) return { noop: true };
+    if (!changed && !plan.migrate) return { noop: true };
     plan.candidate.generatedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
     plan.catalogBytes = Buffer.from(JSON.stringify(plan.candidate));
   }
@@ -183,7 +195,7 @@ export async function preparePublication(env = process.env, run = execute, verif
     }
     throw error;
   }
-  const result = { revision: plan.revision, commit: env.GITHUB_SHA, repository, catalog, targetCustom, work: path.join(work, "publication"), rootDirectory: "catalog/trust", binDirectory: env.CATALOG_BIN, request, recipesSHA256: plan.recipesSHA256, runURL: `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}` };
+  const result = { revision: plan.revision, commit: env.GITHUB_SHA, repository, catalog, targetCustom, work: path.join(work, "publication"), rootDirectory: "catalog/trust", binDirectory: env.CATALOG_BIN, request, recipesSHA256: plan.recipesSHA256, directoryV5: plan.directoryV5, runURL: `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}` };
   writeFileSync(path.join(work, "plan.json"), JSON.stringify(result), { mode: 0o600, flag: "wx" });
   return { ...result, glivelaUIRef, glivelaUI };
 }

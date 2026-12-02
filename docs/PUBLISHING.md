@@ -53,8 +53,17 @@ go run ./cmd/catalog-check --schema 5 --catalog directory-v5.json
 These tools compile and check an unsigned candidate from reviewed schema 4
 recipe source. The official TUF reader accepts both schema versions and
 retains the verified payload's schema in its recipe view. Custom signed
-envelopes continue to use schema 4. The live publisher continues to send
-schema 4 while the protected history and deployed readers are migrated.
+envelopes continue to use schema 4.
+
+After the deployed readers accept v5 and the publisher is already using
+unified storage, run the protected publish workflow with `kind=migrate-v5`.
+The first v5 target carries the currently signed recipes and custom metadata
+into a higher revision. It preserves the existing TUF root, channel and full
+manifest history. A separate protected deployment history then allows
+presentation changes while enforcing immutable deployment fields for each
+package, version and recipe revision. Both histories stay in the GitHub
+publication ledger. Subsequent releases inherit the stable directory schema
+from that ledger.
 
 ## Release request contract
 

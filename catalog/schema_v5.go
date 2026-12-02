@@ -263,3 +263,14 @@ func referenceV5(release ReleaseV5) (ReleaseReferenceV5, error) {
 		DeploymentSHA256: hex.EncodeToString(digest[:]),
 	}, nil
 }
+
+// DeploymentSHA256V5 derives the identity of an app's deployment fields.
+// The recipe may come from a v4 or v5 official directory.
+func DeploymentSHA256V5(app AppManifest) (string, error) {
+	canonical, err := CanonicalAppManifest(app)
+	if err != nil {
+		return "", err
+	}
+	reference, err := referenceV5(deploymentReleaseV5(canonical))
+	return reference.DeploymentSHA256, err
+}
