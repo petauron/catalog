@@ -14,7 +14,7 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const uiTargetName = name => /^ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css)$/.test(name);
 const fileName = name => /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.stable\.json|timestamp\.json|publication-state\.json|manifest-history\.json|deployment-history\.json)$/.test(name) || /^targets\/[a-f0-9]{64}\./.test(name) && uiTargetName(name.slice(73));
 
-function hasDurableLedger(release, expectedAsset = assetName) {
+export function hasDurableLedger(release, expectedAsset = assetName) {
   // GitHub creates a release before uploading its assets. A failed upload can
   // reserve a revision without saving any signed bytes. Only the authenticated
   // asset inventory may prove this; a network/download error is not absence.
@@ -175,7 +175,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
       plan.superseded = plan.predecessors;
     }
   }
-  const storagePredecessors = plan.superseded?.filter(hasDurableLedger);
+  const storagePredecessors = plan.superseded?.filter(release => hasDurableLedger(release));
   const predecessor = storagePredecessors ? storagePredecessors[0] : plan.previous;
   if (predecessor) previous = readLedger(predecessor);
   if (!directoryV5 && previous?.files["deployment-history.json"]) throw new Error("The official directory schema cannot be downgraded");

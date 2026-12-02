@@ -7,7 +7,7 @@ import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { verifyLedgerAsset } from "./publish-catalog.mjs";
+import { hasDurableLedger, verifyLedgerAsset } from "./publish-catalog.mjs";
 import { collectDistributionFiles, distributionPublicMetadata, uploadDistribution } from "./upload-distribution-r2.mjs";
 
 const assetName = "distribution-publication.json";
@@ -66,8 +66,6 @@ function readLedgerFiles(record, directory) {
   }
   return { state, files, expires, targetRevision };
 }
-
-const includesUploadedAsset = release => release.assets?.some(asset => asset.name === assetName && asset.state === "uploaded");
 
 async function readPublicTimestamp(expected) {
   const response = await fetch(new URL(pointer, origin), {
@@ -174,7 +172,7 @@ export async function publishDistribution(env = process.env, run = execFileSync,
     const predecessors = (resume ? history.slice(1) : history);
     const acceptable = [];
     for (const entry of predecessors) {
-      if (includesUploadedAsset(entry) || !entry.draft) acceptable.push(loadLedger(entry));
+      if (hasDurableLedger(entry, assetName)) acceptable.push(loadLedger(entry));
       if (!entry.draft) break;
     }
     const renewalSource = renewal ? acceptable.find(entry => entry.revision === lastPublished.revision) : undefined;
