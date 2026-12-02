@@ -51,8 +51,10 @@ go run ./cmd/catalog-check --schema 5 --catalog directory-v5.json
 ```
 
 These tools compile and check an unsigned candidate from reviewed schema 4
-recipe source. The live publisher continues to use schema 4 while the
-protected history and deployed readers are migrated.
+recipe source. The official TUF reader accepts both schema versions and
+retains the verified payload's schema in its recipe view. Custom signed
+envelopes continue to use schema 4. The live publisher continues to send
+schema 4 while the protected history and deployed readers are migrated.
 
 ## Release request contract
 
