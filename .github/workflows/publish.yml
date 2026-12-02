@@ -35,6 +35,7 @@ jobs:
     if: >-
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       (github.event_name != 'workflow_dispatch' || inputs.kind == 'reconcile')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,6 +72,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind == 'release' && inputs.application == 'glivela' && needs.discover.result == 'skipped') ||
        (needs.discover.result == 'success' && needs.discover.outputs.should_publish == 'true' && needs.discover.outputs.kind == 'release' && needs.discover.outputs.application == 'glivela'))
     runs-on: ubuntu-24.04
@@ -127,6 +129,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind == 'release' && inputs.application == 'senlun' && needs.discover.result == 'skipped') ||
        (needs.discover.result == 'success' && needs.discover.outputs.should_publish == 'true' && needs.discover.outputs.kind == 'release' && needs.discover.outputs.application == 'senlun'))
     runs-on: ubuntu-24.04
@@ -185,6 +188,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       (needs.mirror-glivela.result == 'success' || needs.mirror-glivela.result == 'skipped') &&
       (needs.mirror-senlun.result == 'success' || needs.mirror-senlun.result == 'skipped') &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile' && needs.discover.result == 'skipped') ||

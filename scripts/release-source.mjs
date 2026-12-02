@@ -277,7 +277,7 @@ function verifyCaddyArchive(location, version, architecture, lock, work, run) {
   }
 }
 
-async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand }) {
+async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror = true }) {
   const version = request.tag.slice(1);
   if (run.head_branch !== rule.branch || release.target_commitish !== request.sha || release.author?.login !== "github-actions[bot]") throw new Error("Daylight release is not from its checked main workflow");
 
@@ -306,12 +306,12 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
     if (!item || item.state !== "uploaded" || item.browser_download_url !== expectedURL || !Number.isSafeInteger(item.id) || item.id < 1 || !Number.isSafeInteger(item.size) || item.size < 1 || item.size > limit || !/^sha256:[a-f0-9]{64}$/.test(item.digest ?? "")) throw new Error("Invalid Daylight release asset");
     return item;
   };
-  const metadata = name => {
-    const item = asset(name, 65536);
-    const bytes = runCommand("gh", ["api", "--header", "Accept: application/octet-stream", `repos/${rule.repository}/releases/assets/${item.id}`], { maxBuffer: 65536 });
-    if (bytes.length !== item.size || `sha256:${sha256(bytes)}` !== item.digest) throw new Error("Daylight release metadata digest mismatch");
+  const readAsset = (item, limit) => {
+    const bytes = runCommand("gh", ["api", "--header", "Accept: application/octet-stream", `repos/${rule.repository}/releases/assets/${item.id}`], { maxBuffer: limit });
+    if (bytes.length !== item.size || `sha256:${sha256(bytes)}` !== item.digest) throw new Error("Daylight authenticated release asset digest mismatch");
     return bytes;
   };
+  const metadata = name => readAsset(asset(name, 65536), 65536);
   const inventory = JSON.parse(metadata("release.json"));
   const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
   if (!Object.hasOwn(inventory, "dependencies")) throw new Error("Daylight release requires split package dependencies");
@@ -334,15 +334,19 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
 
   mkdirSync(work, { mode: 0o700 });
   const artifacts = [];
+  const stagedFiles = [];
   for (const [index, architecture] of architectures.entries()) {
     const stage = async (name, expected, component, componentVersion) => {
       const item = asset(name, 64 * 1024 * 1024);
       const digest = sums.get(name);
       if (!digest || digest !== expected || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
-      const { url, bytes } = await readDaylightSplitMirror(component, componentVersion, architecture, digest, item.size);
+      const { url, bytes } = verifyMirror
+        ? await readDaylightSplitMirror(component, componentVersion, architecture, digest, item.size)
+        : { url: item.browser_download_url, bytes: readAsset(item, 64 * 1024 * 1024) };
       const location = path.join(work, name);
       writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
       artifacts.push({ name: component, operatingSystem: "linux", architecture, url, sha256: digest, format: "tar.gz" });
+      stagedFiles.push({ name, architecture, component, componentVersion, sha256: digest, size: item.size, location });
       return location;
     };
     const location = await stage(names[index], inventory.archives[names[index]], "daylight", version);
@@ -351,7 +355,7 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
     const caddyPath = await stage(name, dependency.archives[name], "caddy", caddy.version);
     verifyCaddyArchive(caddyPath, caddy.version, architecture, caddy.archives?.[architecture], work, runCommand);
   }
-  return { request, version, artifacts, siteFiles: Object.keys(siteTree), caddyVersion: caddy.version };
+  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree), caddyVersion: caddy.version };
 }
 
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {
@@ -494,7 +498,7 @@ export async function verifyRelease(request, registry, work, runCommand = execut
   });
   const sourceRef = releaseSourceRef(request, rule, run);
   if (rule.archivePrefix === "daylight") {
-    return verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand });
+    return verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror: options.verifyMirror });
   }
   if (rule.archivePrefix === "glivela" && rule.nativeMirror === true) {
     return verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror: options.verifyMirror, verifyMirrorFn: options.verifyMirrorFn });

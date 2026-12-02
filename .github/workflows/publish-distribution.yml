@@ -1,0 +1,97 @@
+name: Publish official distribution
+on:
+  schedule:
+    - cron: '29 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Publish reviewed content or renew the active distribution
+        type: choice
+        options: [publish, renew]
+        default: publish
+      revision:
+        description: Reviewed new TUF publication revision
+        type: string
+        required: false
+      source_sha256:
+        description: SHA-256 of catalog/distribution.json at the reviewed main commit
+        type: string
+        required: false
+      supersede_revision:
+        description: Exact pending revision explicitly approved for supersession
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: official-catalog-stable
+  queue: max
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.repository == 'petauron/catalog' &&
+      github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED == 'true' &&
+      vars.CATALOG_AUTOPUBLISH_DISABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' || vars.CATALOG_DISTRIBUTION_RENEWAL_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: catalog-signing
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Verify protected source and build publication tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTRIBUTION_MODE: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
+          DISTRIBUTION_SOURCE_SHA256: ${{ inputs.source_sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected' | grep -qx true
+          gh api "repos/$GITHUB_REPOSITORY/environments/catalog-signing" |
+            jq -e '.deployment_branch_policy.protected_branches == true' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and
+                .path == ".github/workflows/ci.yml" and .event == "push")]
+              | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' >/dev/null
+          if [[ "$DISTRIBUTION_MODE" == publish ]]; then
+            [[ "$DISTRIBUTION_SOURCE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+            git ls-files --error-unmatch catalog/distribution.json >/dev/null
+            printf '%s  %s\n' "$DISTRIBUTION_SOURCE_SHA256" catalog/distribution.json | sha256sum --check --status
+          fi
+          npm ci --ignore-scripts
+          go build -o "$RUNNER_TEMP/catalog-publish" ./cmd/catalog-publish
+          go build -o "$RUNNER_TEMP/catalog-verify" ./cmd/catalog-verify
+      - name: Sign exact files, verify the durable ledger and activate the distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATALOG_SIGNERS: ${{ secrets.CATALOG_SIGNERS }}
+          CATALOG_KEY_DIRECTORY: ${{ runner.temp }}/distribution-signers
+          CATALOG_DISTRIBUTION_ENABLED: ${{ vars.CATALOG_DISTRIBUTION_ENABLED }}
+          CATALOG_AUTOPUBLISH_DISABLED: ${{ vars.CATALOG_AUTOPUBLISH_DISABLED }}
+          DISTRIBUTION_MODE: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
+          DISTRIBUTION_REVISION: ${{ inputs.revision }}
+          DISTRIBUTION_SUPERSEDE_REVISION: ${{ inputs.supersede_revision }}
+          DISTRIBUTION_SOURCE_SHA256: ${{ inputs.source_sha256 }}
+          DISTRIBUTION_PUBLISHER: ${{ runner.temp }}/catalog-publish
+          DISTRIBUTION_VERIFY: ${{ runner.temp }}/catalog-verify
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_BUCKET_NAME: ${{ vars.CATALOG_R2_BUCKET_NAME }}
+          R2_ENDPOINT: https://${{ vars.CATALOG_CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: node scripts/catalog-signing-job.mjs distribution

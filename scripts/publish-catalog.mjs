@@ -14,12 +14,12 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const uiTargetName = name => /^ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css)$/.test(name);
 const fileName = name => /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.stable\.json|timestamp\.json|publication-state\.json|manifest-history\.json|deployment-history\.json)$/.test(name) || /^targets\/[a-f0-9]{64}\./.test(name) && uiTargetName(name.slice(73));
 
-function hasDurableLedger(release) {
+function hasDurableLedger(release, expectedAsset = assetName) {
   // GitHub creates a release before uploading its assets. A failed upload can
   // reserve a revision without saving any signed bytes. Only the authenticated
   // asset inventory may prove this; a network/download error is not absence.
   if (!Array.isArray(release.assets)) throw new Error("Cannot verify pending ledger asset inventory");
-  const assets = release.assets.filter(asset => asset.name === assetName);
+  const assets = release.assets.filter(asset => asset.name === expectedAsset);
   if (assets.length > 1) throw new Error("Ambiguous publication ledger assets");
   if (assets[0]?.state === "uploaded" && Number.isSafeInteger(assets[0].size) && assets[0].size > 0 && assets[0].size <= 40 * 1024 * 1024) return true;
   if (!release.draft || (assets[0] && assets[0].state !== "starter")) throw new Error("Published ledger asset is missing or invalid");
@@ -28,9 +28,9 @@ function hasDurableLedger(release) {
 
 // A downloaded asset is not a ledger until it matches the authenticated release
 // inventory. Repeat this check in the signing stage, not only during planning.
-export function verifyLedgerAsset(release, raw, { legacy = false } = {}) {
-  if (!hasDurableLedger(release)) throw new Error("Publication ledger is incomplete");
-  const asset = release.assets.find(item => item.name === assetName);
+export function verifyLedgerAsset(release, raw, { legacy = false, expectedAsset = assetName } = {}) {
+  if (!hasDurableLedger(release, expectedAsset)) throw new Error("Publication ledger is incomplete");
+  const asset = release.assets.find(item => item.name === expectedAsset);
   if (raw.length !== asset.size || (!legacy && !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "")) || (asset.digest && asset.digest !== `sha256:${hash(raw)}`)) throw new Error("Publication ledger asset digest mismatch");
 }
 

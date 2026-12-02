@@ -1,5 +1,9 @@
 # Independent signed catalog publication
 
+See [Content-addressed distribution](DISTRIBUTION.md) for publishing the
+signed directory backed by `.vast` packages and digest objects. The procedures
+below apply to the historical catalog publisher.
+
 The catalog is a release product, not a deployment controller. Its pipeline never
 contacts a Center or Agent. Clients retain the `vastora-official` identity,
 `stable` channel and `https://downloads.petauron.com/vastora/catalog/` origin.

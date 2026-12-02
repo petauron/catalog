@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -95,7 +96,8 @@ type NativePackageFile struct {
 }
 
 type nativeArchiveManifest struct {
-	Files []nativeArchiveMember `json:"files"`
+	Package *distributionArchiveIdentity `json:"package,omitempty"`
+	Files   []nativeArchiveMember        `json:"files"`
 }
 
 type nativeArchiveMember struct {
@@ -138,7 +140,18 @@ func AssembleNativePackage(app AppManifest, target platform.Target, load func(Ar
 		}
 		return addNativePackageFile(files, file)
 	}
-	mainFiles, err := readNativePackageArtifact(main, load)
+	var expected *distributionArchiveIdentity
+	origin, _ := url.Parse(main.URL) // ValidateApp already checked this URL.
+	if strings.HasSuffix(origin.EscapedPath(), "/blobs/sha256/"+main.SHA256) {
+		if uint64(app.PackageRevision) > uint64(^uint32(0)) {
+			return nil, errors.New("catalog: package revision exceeds distribution identity range")
+		}
+		expected = &distributionArchiveIdentity{
+			Release: DistributionReleaseID{Component: app.ID, Version: "v" + app.Version, Revision: uint32(app.PackageRevision)},
+			OS:      target.OS, Architecture: target.Architecture,
+		}
+	}
+	mainFiles, err := readNativeArchive(main, load, expected)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: main package %q: %w", main.Name, err)
 	}
@@ -190,6 +203,10 @@ func addNativePackageFile(files map[string]NativePackageFile, file NativePackage
 }
 
 func readNativePackageArtifact(artifact Artifact, load func(Artifact) ([]byte, error)) (map[string]NativePackageFile, error) {
+	return readNativeArchive(artifact, load, nil)
+}
+
+func readNativeArchive(artifact Artifact, load func(Artifact) ([]byte, error), expected *distributionArchiveIdentity) (map[string]NativePackageFile, error) {
 	raw, err := load(artifact)
 	if err != nil {
 		return nil, err
@@ -210,6 +227,15 @@ func readNativePackageArtifact(artifact Artifact, load func(Artifact) ([]byte, e
 	var manifest nativeArchiveManifest
 	if err := decodeStrictJSON(index.data, &manifest); err != nil {
 		return nil, err
+	}
+	if manifest.Package != nil {
+		if _, err := manifest.Package.Release.Target(); err != nil || manifest.Package.OS != "linux" ||
+			manifest.Package.Architecture != artifact.Architecture {
+			return nil, errors.New("invalid native package identity")
+		}
+	}
+	if expected != nil && (manifest.Package == nil || *manifest.Package != *expected) {
+		return nil, errors.New("native package identity does not match its release")
 	}
 	if len(manifest.Files) == 0 || len(manifest.Files) != len(members) {
 		return nil, errors.New("native package manifest must list every file exactly once")

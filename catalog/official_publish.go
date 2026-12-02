@@ -37,35 +37,9 @@ func buildOfficialRepository(rootBytes, targetBytes []byte, uiBundles map[string
 	if acceptance.Revision <= previous.Revision {
 		return nil, errors.New("catalog: publication requires a new revision")
 	}
-	root, err := metadata.Root().FromBytes(rootBytes)
+	root, err := publicationRoot(rootBytes, now, acceptance.ExpiresAt)
 	if err != nil {
 		return nil, err
-	}
-	if err := root.VerifyDelegate("root", root); err != nil {
-		return nil, err
-	}
-	if !root.Signed.ConsistentSnapshot || !root.Signed.Expires.After(now) {
-		return nil, errors.New("catalog: publication requires an unexpired consistent-snapshot root")
-	}
-	if root.Signed.Expires.Before(acceptance.ExpiresAt) {
-		return nil, errors.New("catalog: root expires before published catalog metadata")
-	}
-	// An online publication role must not share a key with the offline root.
-	// Otherwise compromise of the routine publisher also permits trust rotation.
-	rootKeys := make(map[string]bool)
-	for _, key := range root.Signed.Roles["root"].KeyIDs {
-		rootKeys[key] = true
-	}
-	for _, role := range []string{"targets", "snapshot", "timestamp"} {
-		entry, ok := root.Signed.Roles[role]
-		if !ok {
-			return nil, fmt.Errorf("catalog: root is missing %s authorization", role)
-		}
-		for _, key := range entry.KeyIDs {
-			if rootKeys[key] {
-				return nil, errors.New("catalog: publication keys must be separate from root keys")
-			}
-		}
 	}
 	version := int64(acceptance.Revision)
 	files := map[string][]byte{fmt.Sprintf("%d.root.json", root.Signed.Version): rootBytes}
@@ -151,6 +125,40 @@ func buildOfficialRepository(rootBytes, targetBytes []byte, uiBundles map[string
 		return nil, err
 	}
 	return files, nil
+}
+
+func publicationRoot(rootBytes []byte, now, expiresAt time.Time) (*metadata.Metadata[metadata.RootType], error) {
+	root, err := metadata.Root().FromBytes(rootBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := root.VerifyDelegate("root", root); err != nil {
+		return nil, err
+	}
+	if !root.Signed.ConsistentSnapshot || !root.Signed.Expires.After(now) {
+		return nil, errors.New("catalog: publication requires an unexpired consistent-snapshot root")
+	}
+	if root.Signed.Expires.Before(expiresAt) {
+		return nil, errors.New("catalog: root expires before published catalog metadata")
+	}
+	// An online publication role must not share a key with the offline root.
+	// Otherwise compromise of the routine publisher also permits trust rotation.
+	rootKeys := make(map[string]bool)
+	for _, key := range root.Signed.Roles["root"].KeyIDs {
+		rootKeys[key] = true
+	}
+	for _, role := range []string{"targets", "snapshot", "timestamp"} {
+		entry, ok := root.Signed.Roles[role]
+		if !ok {
+			return nil, fmt.Errorf("catalog: root is missing %s authorization", role)
+		}
+		for _, key := range entry.KeyIDs {
+			if rootKeys[key] {
+				return nil, errors.New("catalog: publication keys must be separate from root keys")
+			}
+		}
+	}
+	return root, nil
 }
 
 func officialMetaFile(version int64, raw []byte) *metadata.MetaFiles {
