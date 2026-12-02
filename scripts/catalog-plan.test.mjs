@@ -137,7 +137,7 @@ test("production recipes use schema 4 and reviewed runtime declarations", () => 
     const glivela = app.id === "glivela-agent";
     const daylight = app.id === "daylight";
     const senlunAgent = app.id === "senlun-agent";
-    assert.equal(app.runtime?.version, glivela || daylight || senlunAgent ? 2 : 1);
+    assert.equal(app.runtime?.version, daylight ? 3 : glivela || senlunAgent ? 2 : 1);
     const portable = ["glivela-agent", "senlun-agent", "daylight"].includes(app.id);
     if (glivela || daylight || senlunAgent) assert.equal(app.runtime.kind, portable ? "native" : "systemd");
     if (glivela) {

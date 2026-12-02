@@ -298,7 +298,7 @@ export function reconcileCatalog(env = process.env, run = execute) {
     }
   }
 
-  const { catalog: active, custom: activeCustom } = catalogFromBundle(latestBundle);
+  const { catalog: active, directoryV5, custom: activeCustom } = catalogFromBundle(latestBundle);
   const registry = JSON.parse(readFileSync("catalog/sources.json", "utf8"));
 
   for (const [application, rule] of Object.entries(registry.sources ?? {})) {
@@ -380,7 +380,7 @@ export function reconcileCatalog(env = process.env, run = execute) {
   if (registry.autoPublishReviewed === true) {
     const reviewed = JSON.parse(readFileSync("catalog/catalog.json", "utf8"));
     const custom = JSON.parse(readFileSync("catalog/target-custom.json", "utf8"));
-    const merged = mergeReviewedRecipes(reviewed, active);
+    const merged = mergeReviewedRecipes(reviewed, active, directoryV5);
     const changed = JSON.stringify(merged.apps) !== JSON.stringify(active.apps) || JSON.stringify(custom) !== JSON.stringify(activeCustom);
     if (changed) {
       return {

@@ -719,9 +719,10 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   const result = applyRelease(reviewed, candidate, rule);
   const next = result.apps.find(app => app.id === "daylight");
   const bundle = next.runtime.nativeServices;
-  assert.equal(old.runtime.version, 2);
+  assert.equal(old.runtime.version, 3);
   assert.equal(next.runtime.version, 3);
   assert.ok(next.runtime.requiredCapabilities.includes("shared-caddy-files"));
+  assert.ok(next.runtime.requiredCapabilities.includes("native-packages"));
   assert.equal(bundle.services[0].start, old.runtime.nativeServices.services[0].start);
   assert.equal(bundle.services[0].process.bundle, "caddy");
   assert.equal(bundle.services[0].process.artifact, undefined);
@@ -730,6 +731,7 @@ test("split Daylight release preserves the reviewed service and maps Caddy separ
   assert.deepEqual(next.artifacts, artifacts);
   assert.deepEqual(applyRelease(result, candidate, rule), result);
   assert.deepEqual(mergeReviewedRecipes(reviewed, result).apps.find(app => app.id === "daylight"), next);
+  assert.throws(() => applyRelease(reviewed, { version, artifacts }, rule), /Caddy dependency/);
 });
 
 test("Glivela attests each split archive and preserves the signed runtime layout", async t => {
