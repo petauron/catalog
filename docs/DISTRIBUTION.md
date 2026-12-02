@@ -74,6 +74,13 @@ verifies both public archives and stages their original bytes for the
 `alpha` channel. It works independently of the private Camoufox source
 repository and its release credentials.
 
+For an OMIM build pinned to an earlier Windows Runtime, dispatch the same
+workflow with its exact version, `windows_build_sha256` and
+`windows_build_size` from the reviewed OMIM lock. Leave `manifest_sha256`
+empty. The workflow copies the original Windows ZIP, verifies the public
+digest object and prints a `buildInputs` reference for retention. The active
+alpha release is selected separately.
+
 Each product can stage an immutable file with `node scripts/upload-distribution-r2.mjs --blob <file> --sha256 <digest> --bucket <bucket> --endpoint <endpoint>`. The publication uploader verifies the signed graph and all required blobs. It accepts files from the local staging directory or reads back already staged objects directly from R2. The protected job stores the exact signed files in its separate `distribution-rN` release ledger before writing the immutable targets and metadata. It activates `metadata/timestamp.json` last using the observed previous ETag or an explicit bootstrap, then verifies every approved channel through the public origin.
 
 Official publication requires stable Center and Agent installer records for
@@ -96,8 +103,8 @@ its `--ledger-sha256` and active `--timestamp-sha256` from
 `collection.json`, the independent `--root`, the captured `--history`
 directory and `--inventory inventory.json`. Pass a reviewed `--references`
 file obtained from installed applications, outstanding tasks, usable recovery
-points and pending publications. It contains objects named `installed`,
-`inFlight`, `recovery` and `pendingPublication`. Each contains arrays
+points, pending publications and active build locks. It contains objects named
+`installed`, `inFlight`, `recovery`, `pendingPublication` and `buildInputs`. Each contains arrays
 `releases` (exact release identities) and `blobSHA256` (explicit digests).
 Use empty arrays only for a source checked to be empty.
 

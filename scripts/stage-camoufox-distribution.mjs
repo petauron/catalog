@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// Copy an already published Camoufox Runtime release into the signed
-// distribution. No private source checkout or new Runtime build is required.
+// Stage a published Camoufox release or the exact Runtime used by an OMIM build.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -71,15 +70,48 @@ async function prepare(directory, version, digest) {
   };
 }
 
+async function stageArchive(directory, blob, env) {
+  const file = path.join(directory, blob.name);
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size !== blob.size) throw new Error("Staged Runtime archive size differs");
+  const result = uploadDistributionBlob({ file, sha256: blob.sha256,
+    bucket: env.R2_BUCKET_NAME, endpoint: env.R2_ENDPOINT });
+  if (result.size !== blob.size) throw new Error("Staged Runtime archive size differs");
+  await verifyPublicDistributionBlob(result);
+}
+
+async function stageWindowsBuild(mode, directory, version, blob, env) {
+  if (mode === "upload") {
+    await stageArchive(directory, blob, env);
+  } else {
+    const url = origin + "/" + product + "/releases/v" + version + "/" + blob.name;
+    const actual = await getBytes(url, path.join(directory, blob.name), blob.size);
+    if (actual.size !== blob.size || actual.sha256 !== blob.sha256) {
+      throw new Error("Published Windows Runtime archive differs from the OMIM build lock");
+    }
+  }
+  if (mode !== "prepare") {
+    process.stdout.write(JSON.stringify({
+      version, blob, buildInputs: { releases: [], blobSHA256: [blob.sha256] },
+    }, null, 2) + "\n");
+  }
+}
+
 const env = process.env;
 let temporary;
 try {
   const [mode, ...extra] = process.argv.slice(2);
   const version = env.REVIEWED_RUNTIME_VERSION;
   const digest = env.REVIEWED_RUNTIME_MANIFEST_SHA256;
+  const windowsDigest = env.REVIEWED_WINDOWS_BUILD_SHA256;
+  const windowsSizeText = env.REVIEWED_WINDOWS_BUILD_SIZE;
+  const windowsBuild = Boolean(windowsDigest || windowsSizeText);
+  const windowsSize = Number(windowsSizeText);
+  const validWindowsBuild = !digest && sha256Pattern.test(windowsDigest ?? "") &&
+    /^[1-9][0-9]*$/.test(windowsSizeText ?? "") && Number.isSafeInteger(windowsSize) && windowsSize <= archiveLimit;
   if (extra.length || !["preview", "prepare", "upload"].includes(mode) ||
-      !versionPattern.test(version ?? "") || !sha256Pattern.test(digest ?? "")) {
-    throw new Error("Exact reviewed Runtime version and manifest SHA-256 are required");
+      !versionPattern.test(version ?? "") || (windowsBuild ? !validWindowsBuild : !sha256Pattern.test(digest ?? ""))) {
+    throw new Error("A reviewed Runtime version and either a manifest digest or an exact Windows build archive are required");
   }
   if (mode !== "preview" && (env.CATALOG_PRODUCTION_ENABLED !== "true" || env.GITHUB_REPOSITORY !== "petauron/catalog" ||
       env.GITHUB_REF !== "refs/heads/main" || !env.RUNNER_TEMP)) {
@@ -88,10 +120,13 @@ try {
   const directory = mode === "preview" ? (temporary = mkdtempSync(path.join(tmpdir(), "camoufox-public-preview-")))
     : path.join(env.RUNNER_TEMP, "camoufox-signed-distribution");
   const record = path.join(directory, "release-input.json");
-  if (mode === "preview") {
+  if (mode === "prepare") mkdirSync(directory, { mode: 0o700 });
+  if (windowsBuild) {
+    const name = "Petauron-CamoufoxRuntime-Windows-x64-v" + version + ".zip";
+    await stageWindowsBuild(mode, directory, version, { name, sha256: windowsDigest, size: windowsSize }, env);
+  } else if (mode === "preview") {
     process.stdout.write(JSON.stringify(await prepare(directory, version, digest), null, 2) + "\n");
   } else if (mode === "prepare") {
-    mkdirSync(directory, { mode: 0o700 });
     const source = await prepare(directory, version, digest);
     writeFileSync(record, JSON.stringify(source), { mode: 0o600, flag: "wx" });
   } else {
@@ -105,10 +140,7 @@ try {
         if (!/^Petauron-CamoufoxRuntime-(?:macOS|Windows)-x64-v[0-9.-]+alpha\.[0-9]+\.zip$/.test(blob.name)) {
           throw new Error("Staged Runtime archive has an invalid name");
         }
-        const result = uploadDistributionBlob({ file: path.join(directory, blob.name), sha256: blob.sha256,
-          bucket: env.R2_BUCKET_NAME, endpoint: env.R2_ENDPOINT });
-        if (result.size !== blob.size) throw new Error("Staged Runtime archive size differs");
-        await verifyPublicDistributionBlob(result);
+        await stageArchive(directory, blob, env);
       }
     }
     process.stdout.write(JSON.stringify(source, null, 2) + "\n");

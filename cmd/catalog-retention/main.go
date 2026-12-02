@@ -39,6 +39,7 @@ type referenceInventory struct {
 	InFlight           *catalog.DistributionRetentionReferenceSet `json:"inFlight"`
 	Recovery           *catalog.DistributionRetentionReferenceSet `json:"recovery"`
 	PendingPublication *catalog.DistributionRetentionReferenceSet `json:"pendingPublication"`
+	BuildInputs        *catalog.DistributionRetentionReferenceSet `json:"buildInputs"`
 }
 
 func main() {
@@ -56,7 +57,7 @@ func run(args []string) error {
 	rootPath := flags.String("root", "", "independently reviewed TUF root")
 	historyPath := flags.String("history", "", "local mirror of historical targets/releases/")
 	inventoryPath := flags.String("inventory", "", "complete R2 ListObjectsV2 JSON")
-	referencePath := flags.String("references", "", "reviewed installed, in-flight, backup and pending-publication references")
+	referencePath := flags.String("references", "", "reviewed installed, in-flight, backup, pending-publication and build input references")
 	recent := flags.Int("keep", 10, "recent version count per product")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -220,7 +221,7 @@ func appendReferences(location string, refs *catalog.DistributionRetentionRefere
 		return errors.New("catalog-retention: invalid reference inventory")
 	}
 	for _, group := range []*catalog.DistributionRetentionReferenceSet{
-		inventory.Installed, inventory.InFlight, inventory.Recovery, inventory.PendingPublication,
+		inventory.Installed, inventory.InFlight, inventory.Recovery, inventory.PendingPublication, inventory.BuildInputs,
 	} {
 		if group == nil || group.Releases == nil || group.BlobSHA256 == nil {
 			return errors.New("catalog-retention: each reference group must supply both release and blob lists, even if checked empty")
