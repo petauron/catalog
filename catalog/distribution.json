@@ -38,22 +38,22 @@
         {
           "release": {
             "component": "vastora-center",
-            "version": "v0.18.0"
+            "version": "v0.20.0"
           },
           "sha256": ""
         },
         {
           "release": {
             "component": "vastora-agent",
-            "version": "v0.18.0"
+            "version": "v0.19.0"
           },
           "sha256": ""
         },
         {
           "release": {
             "component": "sites",
-            "version": "v0.1.0",
-            "revision": 2
+            "version": "v0.2.0",
+            "revision": 1
           },
           "sha256": ""
         }
@@ -358,9 +358,39 @@
                 "zh-CN": "展示站点"
               },
               "description": {
-                "en": "Packaged site ID declared in sites.json (available: sugar-glider).",
-                "zh-CN": "选择包内 sites.json 声明的站点 ID（当前可选：sugar-glider）。"
-              }
+                "en": "Select a packaged site from sites.json (sugar-glider, botanical-press, kilde-roastery, alder-studio).",
+                "zh-CN": "选择包内 sites.json 声明的站点主题（sugar-glider、botanical-press、kilde-roastery、alder-studio）。"
+              },
+              "options": [
+                {
+                  "value": "sugar-glider",
+                  "label": {
+                    "en": "Sugar Glider Club",
+                    "zh-CN": "蜜袋鼯俱乐部"
+                  }
+                },
+                {
+                  "value": "botanical-press",
+                  "label": {
+                    "en": "Botanical Press",
+                    "zh-CN": "植物标本集"
+                  }
+                },
+                {
+                  "value": "kilde-roastery",
+                  "label": {
+                    "en": "Kilde Roastery",
+                    "zh-CN": "溪岸烘焙坊"
+                  }
+                },
+                {
+                  "value": "alder-studio",
+                  "label": {
+                    "en": "Alder Studio",
+                    "zh-CN": "桤木建筑事务所"
+                  }
+                }
+              ]
             }
           }
         }
@@ -1325,12 +1355,12 @@
     {
       "release": {
         "component": "vastora-center",
-        "version": "v0.18.0"
+        "version": "v0.20.0"
       },
       "kind": "bootstrap",
       "bootstrap": {
-        "sourceCommit": "72f837bddabe5418b2fc44d390a077c7345497e9",
-        "image": "ghcr.io/petauron/vastora-center@sha256:58c05d20ada7af3bb3f4580d7e3efa671445c0d8e84e29f927fc6ebbcf2f60e0"
+        "sourceCommit": "feea4c61e8e9290d705d250beedd2996051ad47a",
+        "image": "ghcr.io/petauron/vastora-center@sha256:189ab50fd129c7f16b99b8b5d58fb25ed008800ec8dd01713216750e1baf54c3"
       },
       "platforms": [
         {
@@ -1340,14 +1370,14 @@
             {
               "name": "install.sh",
               "role": "install",
-              "sha256": "546008ab1352c2994d3d7869c8184e5d6be067f5ce8e2e80425685b9d270a05b",
+              "sha256": "b91d8b8a0fc16be34763d095ad2edc4a829ea721928efbab6712ae2be76a3021",
               "size": 10232
             },
             {
-              "name": "vastora-center-install-v0.18.0.tar.gz",
+              "name": "vastora-center-install-v0.20.0.tar.gz",
               "role": "primary",
-              "sha256": "7b0bb55837ec21ff28837c4dd3e5498a5c5f5e6dee0e06f793671b0e3f6a9e11",
-              "size": 27809
+              "sha256": "f5bcf7f22b988813ad1db86eed0a2fbc4e95d0e8f533d3c780ad3381969ecffd",
+              "size": 27724
             }
           ]
         },
@@ -1358,14 +1388,14 @@
             {
               "name": "install.sh",
               "role": "install",
-              "sha256": "546008ab1352c2994d3d7869c8184e5d6be067f5ce8e2e80425685b9d270a05b",
+              "sha256": "b91d8b8a0fc16be34763d095ad2edc4a829ea721928efbab6712ae2be76a3021",
               "size": 10232
             },
             {
-              "name": "vastora-center-install-v0.18.0.tar.gz",
+              "name": "vastora-center-install-v0.20.0.tar.gz",
               "role": "primary",
-              "sha256": "7b0bb55837ec21ff28837c4dd3e5498a5c5f5e6dee0e06f793671b0e3f6a9e11",
-              "size": 27809
+              "sha256": "f5bcf7f22b988813ad1db86eed0a2fbc4e95d0e8f533d3c780ad3381969ecffd",
+              "size": 27724
             }
           ]
         }
@@ -1374,11 +1404,11 @@
     {
       "release": {
         "component": "vastora-agent",
-        "version": "v0.18.0"
+        "version": "v0.19.0"
       },
       "kind": "bootstrap",
       "bootstrap": {
-        "sourceCommit": "cfe91fe83167a87c91624699207bf8f7648b3ffe"
+        "sourceCommit": "faaa14f0850cd10ca3c921e6fa267b7956147673"
       },
       "platforms": [
         {
@@ -1386,11 +1416,11 @@
           "architecture": "amd64",
           "blobs": [
             {
-              "name": "vastora-agent-v0.18.0-linux-amd64.tar.gz",
+              "name": "vastora-agent-v0.19.0-linux-amd64.tar.gz",
               "role": "primary",
-              "sha256": "25f90212354efbe1752d3b26f634d90b580d8d16e06f11774d55df11a2283f4a",
-              "size": 11711289,
-              "binarySha256": "6bd84576f3dd2dac089f918ef32ff985a10975364069a300b5ca905f7d7bcd66"
+              "sha256": "7f14c3060d6cd1b2ba92782a121294170da5f7ff1c6c9fc261fb7436f5ddc1b9",
+              "size": 10049804,
+              "binarySha256": "1e22c0656cc4dbaaad11a61d6d80752fedf81db3a29df86d69591614cec65825"
             }
           ]
         },
@@ -1399,11 +1429,11 @@
           "architecture": "arm64",
           "blobs": [
             {
-              "name": "vastora-agent-v0.18.0-linux-arm64.tar.gz",
+              "name": "vastora-agent-v0.19.0-linux-arm64.tar.gz",
               "role": "primary",
-              "sha256": "e9fb5682d6e939f73498167df18faa3d7d4df1a70f168f18facce7f03edfe832",
-              "size": 10677204,
-              "binarySha256": "ff2b503f8fa80df8aeb351f8212e1504f123c9e2708cf15e0e443d30ff98eb8c"
+              "sha256": "2fc3fc4d1f5c5eb3b6abf3c1efd85047c775d4305c2edcbd7c44f1ece6f7642b",
+              "size": 9144261,
+              "binarySha256": "45904e72c6752bc5b96f969454f420b4514f9c182a62e270e279c3a9491c6efb"
             }
           ]
         }
@@ -1412,8 +1442,8 @@
     {
       "release": {
         "component": "sites",
-        "version": "v0.1.0",
-        "revision": 2
+        "version": "v0.2.0",
+        "revision": 1
       },
       "kind": "application",
       "platforms": [
@@ -1422,10 +1452,10 @@
           "architecture": "amd64",
           "blobs": [
             {
-              "name": "sites-v0.1.0-linux-amd64.vast",
+              "name": "sites-v0.2.0-linux-amd64.vast",
               "role": "primary",
-              "sha256": "2cabdf3bb004581932902fda1e8484432de4652fc5d1b9e4153d269b1d85eea6",
-              "size": 4246022
+              "sha256": "0eae67d547254fb59826b23dabce6f0501c290f0ff745d99b44239a94ad320b2",
+              "size": 2021426
             }
           ]
         },
@@ -1434,10 +1464,10 @@
           "architecture": "arm64",
           "blobs": [
             {
-              "name": "sites-v0.1.0-linux-arm64.vast",
+              "name": "sites-v0.2.0-linux-arm64.vast",
               "role": "primary",
-              "sha256": "90c2f1236c0e0db730dfe4570985ec7e4be6e06692adc1c5352835cc6a37ce93",
-              "size": 4246022
+              "sha256": "ab5cd4ac0a1158f76d36e5fdd4f45a77fc997d2d0eedfb49fff1498e4a5315db",
+              "size": 2021426
             }
           ]
         }
