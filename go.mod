@@ -1,6 +1,8 @@
 module github.com/petauron/catalog
 
-go 1.27
+go 1.26.0
+
+toolchain go1.26.11
 
 require (
 	github.com/distribution/reference v0.6.0
@@ -8,14 +10,13 @@ require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/sigstore/sigstore v1.11.4
-	github.com/theupdateframework/go-tuf/v2 v2.6.0
+	github.com/sigstore/sigstore v1.10.11
+	github.com/theupdateframework/go-tuf/v2 v2.4.2
 	golang.org/x/mod v0.42.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
-	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.3 // indirect
