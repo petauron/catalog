@@ -14,7 +14,7 @@ function fixture(t) {
   const directory = mkdtempSync(path.join(tmpdir(), "catalog-signing-test-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   mkdirSync(path.join(directory, "scripts"));
-  writeFileSync(path.join(directory, "scripts/catalog-job.mjs"), `
+  writeFileSync(path.join(directory, "scripts/publish-distribution.mjs"), `
     import { readFileSync, statSync, writeFileSync } from "node:fs";
     const files = ["TARGETS", "SNAPSHOT", "TIMESTAMP"].map(role => process.env["CATALOG_" + role + "_KEY_FILE"]);
     writeFileSync(process.env.OBSERVATION, JSON.stringify({
@@ -27,17 +27,27 @@ function fixture(t) {
   const keyDirectory = path.join(directory, "keys");
   const observation = path.join(directory, "observation.json");
   const signers = { targets: [fakePEM], snapshot: [fakePEM], timestamp: [fakePEM] };
-  const run = (overrides = {}) => spawnSync(process.execPath, [script], { cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: directory, CATALOG_KEY_DIRECTORY: keyDirectory, CATALOG_SIGNERS: JSON.stringify(signers), OBSERVATION: observation, ...overrides } });
+  const run = (overrides = {}, args = []) => spawnSync(process.execPath, [script, ...args], { cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: directory, CATALOG_KEY_DIRECTORY: keyDirectory, CATALOG_SIGNERS: JSON.stringify(signers), OBSERVATION: observation, ...overrides } });
   return { directory, keyDirectory, observation, signers, run };
 }
 
 test("online keys use owner-only temporary files and the raw secret never reaches the publisher", t => {
   const f = fixture(t);
-  const result = f.run();
+  const result = f.run({}, ["distribution"]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(f.observation)), { rawSecretInherited: false, modes: [0o600, 0o600, 0o600], nonempty: true });
   assert.equal(existsSync(f.keyDirectory), false);
   assert.ok(!`${result.stdout}${result.stderr}`.includes("fixture-not-key-material"));
+});
+
+test("default job runs distribution and rejects unknown job names", t => {
+  const f = fixture(t);
+  const defaultResult = f.run();
+  assert.equal(defaultResult.status, 0, defaultResult.stderr);
+  assert.equal(existsSync(f.keyDirectory), false);
+  const rejected = f.run({}, ["catalog"]);
+  assert.equal(rejected.status, 1);
+  assert.equal(existsSync(f.keyDirectory), false);
 });
 
 test("a failed publisher removes key files and only emits a generic signing error", t => {

@@ -24,8 +24,8 @@ try {
     }).join(",");
     signers[role] = [];
   }
-  const jobs = { catalog: "scripts/catalog-job.mjs", distribution: "scripts/publish-distribution.mjs" };
-  const job = process.argv[2] ?? "catalog";
+  const jobs = { distribution: "scripts/publish-distribution.mjs" };
+  const job = process.argv[2] ?? "distribution";
   if (process.argv.length > 3 || !Object.hasOwn(jobs, job)) throw new Error("Invalid protected signing job");
   const result = spawnSync(process.execPath, [jobs[job]], { stdio: "inherit", env: process.env });
   if (result.status !== 0 || result.error) throw new Error("Publication failed");

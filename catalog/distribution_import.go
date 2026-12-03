@@ -7,6 +7,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 // ImportVerifiedApplications is a one-time authoring operation for moving
@@ -249,4 +251,21 @@ func (b *distributionImporter) glivelaUI(controller DistributionReleaseID) (*Dis
 		}
 	}
 	return nil, errors.New("matching Glivela native package with verified UI is missing")
+}
+
+func compareDistributionVersions(left, right DistributionReleaseID) int {
+	if order := semver.Compare(left.Version, right.Version); order != 0 {
+		return order
+	}
+	if order := strings.Compare(left.Version, right.Version); order != 0 {
+		return order
+	}
+	switch {
+	case left.Revision > right.Revision:
+		return 1
+	case left.Revision < right.Revision:
+		return -1
+	default:
+		return 0
+	}
 }

@@ -63,10 +63,15 @@
   jobs is not proof of a release. Documentation edits do not authorize a push,
   merge, release, signing operation or production deployment.
 
-- Read `RELEASING.md` and `docs/PUBLISHING.md` before publication changes. SemVer
-  source releases and signed `catalog-rN` revisions are distinct: Release Please
-  does not authorize catalog signing. Preserve the protected publication flow,
-  exact source/signer identities and monotonic immutable catalog revisions.
+- Read `RELEASING.md`, `docs/DISTRIBUTION.md`, and `docs/PUBLISHING.md` before
+  publication changes. SemVer source releases and signed TUF distribution
+  revisions are distinct: Release Please does not authorize distribution signing.
+  `Publish official distribution` runs with minimal `contents: read` /
+  `actions: read` permissions, accepts only `mode=publish|renew`, derives the
+  authoritative previous TUF state directly from the live R2 repository verified
+  cryptographically against `catalog/trust/2.root.json` (no GitHub Release
+  ledger tags or separate retention CLI), auto-increments monotonic revisions,
+  and activates `metadata/timestamp.json` conditionally via `If-Match`.
 
 ## Petauron 团队：Issue 跟踪与完成标准（MVP）
 

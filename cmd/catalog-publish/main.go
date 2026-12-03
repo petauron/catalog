@@ -32,6 +32,7 @@ func run(args []string) error {
 	distributionInput := f.String("distribution-input", "", "reviewed content-addressed target directory")
 	distributionSource := f.String("distribution-source", "", "reviewed content-addressed release source JSON")
 	distributionRenew := f.String("distribution-renew", "", "previous published distribution repository to renew")
+	distributionInspect := f.String("distribution-inspect", "", "published distribution repository directory to verify and inspect")
 	legacyV3 := f.Bool("legacy-v3", false, "publish schema 3 for the deployed Vastora consumer")
 	directoryV5 := f.Bool("directory-v5", false, "compile reviewed schema 4 recipes into the official schema 5 directory")
 	rootPath := f.String("root", "", "independently approved root JSON")
@@ -51,6 +52,20 @@ func run(args []string) error {
 	}
 	if err := f.Parse(args); err != nil {
 		return err
+	}
+	if *distributionInspect != "" {
+		if f.NArg() != 0 || *rootPath == "" || *output != "" || *bootstrap || *previousPath != "" ||
+			*distributionInput != "" || *distributionSource != "" || *distributionRenew != "" ||
+			*legacyV3 || *directoryV5 || *historyPath != "" || *deploymentHistoryPath != "" ||
+			*uiBundlePath != "" || *uiStylePath != "" || *customPath != "" || *revision != 0 {
+			return errors.New("catalog-publish: distribution inspect requires only --distribution-inspect and --root")
+		}
+		for _, path := range keyFiles {
+			if *path != "" {
+				return errors.New("catalog-publish: distribution inspect does not accept signer keys")
+			}
+		}
+		return inspectDistribution(*distributionInspect, *rootPath)
 	}
 	if f.NArg() != 0 || *output == "" || *rootPath == "" || *bootstrap == (*previousPath != "") {
 		return errors.New("catalog-publish: root, new output, and exactly one of bootstrap/previous are required")
