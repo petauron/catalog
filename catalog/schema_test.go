@@ -155,4 +155,22 @@ func TestPublishedSchemasCompileAndValidateV4Fixtures(t *testing.T) {
 	if err := schema.Validate(invalidOptionsVal); err == nil {
 		t.Fatal("schema accepted options on non-string field")
 	}
+
+	secretOptions := strings.Replace(string(optionsRaw), `"required":false,"secret":false,"default":"sugar-glider",`, `"required":false,"secret":true,`, 1)
+	secretOptionsVal, err := jsonschema.UnmarshalJSON(strings.NewReader(secretOptions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(secretOptionsVal); err == nil {
+		t.Fatal("schema accepted options on secret field")
+	}
+
+	emptyOptions := strings.Replace(string(optionsRaw), `"options":[{"value":"sugar-glider","label":{"en":"Sugar Glider","zh-CN":"蜜袋鼯"}}]`, `"options":[]`, 1)
+	emptyOptionsVal, err := jsonschema.UnmarshalJSON(strings.NewReader(emptyOptions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(emptyOptionsVal); err == nil {
+		t.Fatal("schema accepted empty options array")
+	}
 }

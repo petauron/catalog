@@ -549,6 +549,67 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 			t.Fatalf("expected %s to be rejected", tc.name)
 		}
 	}
+
+	// Distribution projection must clone options and reject empty options slices.
+	distID := DistributionReleaseID{Component: "cpa", Version: "v1.0.0", Revision: 1}
+	distIndex := DistributionIndex{
+		Channel: DistributionChannel{
+			Name:     "stable",
+			Releases: []DistributionReleaseRef{{Release: distID}},
+			Presentation: map[string]DistributionPresentation{
+				"cpa": {
+					Name:        LocalizedText{English: "CPA", SimplifiedChinese: "CPA"},
+					Description: LocalizedText{English: "Proxy", SimplifiedChinese: "代理"},
+					License:     "Apache-2.0",
+					Settings: map[string]DistributionSettingText{
+						"site": {
+							Label:       LocalizedText{English: "Site", SimplifiedChinese: "站点"},
+							Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+							Options: []ConfigOption{
+								{Value: "sugar-glider", Label: LocalizedText{English: "Sugar Glider", SimplifiedChinese: "蜜袋鼯"}},
+							},
+						},
+					},
+				},
+			},
+		},
+		Releases: map[DistributionReleaseID]DistributionRelease{
+			distID: {
+				ID:     distID,
+				Kind:   DistributionContainer,
+				Images: []Image{{Name: "api", Reference: "example.invalid/cpa@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+				Deployment: &DistributionDeployment{
+					Runtime: &RuntimeSpec{Kind: "docker", Version: 1, Docker: &DockerRuntime{Containers: []Container{{Name: "main", Image: "api"}}}},
+					Settings: []DistributionSetting{
+						{Key: "site", Type: "string", Default: &rawDefault},
+					},
+				},
+			},
+		},
+	}
+	projected, err := distIndex.Applications("https://downloads.example.invalid")
+	if err != nil {
+		t.Fatalf("DistributionIndex.Applications with options: %v", err)
+	}
+	if len(projected) != 1 || len(projected[0].Config[0].Options) != 1 || projected[0].Config[0].Options[0].Value != "sugar-glider" {
+		t.Fatalf("unexpected projected options: %+v", projected)
+	}
+	projected[0].Config[0].Options[0].Value = "mutated"
+	if distIndex.Channel.Presentation["cpa"].Settings["site"].Options[0].Value != "sugar-glider" {
+		t.Fatal("mutating projected AppManifest options aliased DistributionIndex presentation")
+	}
+	emptyPresentation := distIndex.Channel.Presentation["cpa"]
+	emptyPresentation.Settings = map[string]DistributionSettingText{
+		"site": {
+			Label:       LocalizedText{English: "Site", SimplifiedChinese: "站点"},
+			Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+			Options:     []ConfigOption{},
+		},
+	}
+	distIndex.Channel.Presentation["cpa"] = emptyPresentation
+	if _, err := distIndex.Applications("https://downloads.example.invalid"); err == nil {
+		t.Fatal("DistributionIndex.Applications accepted empty options slice")
+	}
 }
 
 func mustMarshalCatalog(t *testing.T, c Catalog) []byte {

@@ -90,9 +90,16 @@ func (i DistributionIndex) application(r DistributionRelease, view DistributionP
 		if !exists {
 			return AppManifest{}, errors.New("settings presentation is missing")
 		}
+		if text.Options != nil && len(text.Options) == 0 {
+			return AppManifest{}, errors.New("settings presentation options cannot be empty")
+		}
+		var options []ConfigOption
+		if len(text.Options) > 0 {
+			options = append([]ConfigOption(nil), text.Options...)
+		}
 		app.Config = append(app.Config, ConfigField{
 			Key: input.Key, Type: input.Type, Required: input.Required, Secret: input.Secret, Default: input.Default,
-			Label: text.Label, Description: text.Description, Options: text.Options,
+			Label: text.Label, Description: text.Description, Options: options,
 		})
 	}
 	switch r.Kind {
