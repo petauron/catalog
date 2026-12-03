@@ -360,37 +360,7 @@
               "description": {
                 "en": "Select a packaged site from sites.json (sugar-glider, botanical-press, kilde-roastery, alder-studio).",
                 "zh-CN": "选择包内 sites.json 声明的站点主题（sugar-glider、botanical-press、kilde-roastery、alder-studio）。"
-              },
-              "options": [
-                {
-                  "value": "sugar-glider",
-                  "label": {
-                    "en": "Sugar Glider Club",
-                    "zh-CN": "蜜袋鼯俱乐部"
-                  }
-                },
-                {
-                  "value": "botanical-press",
-                  "label": {
-                    "en": "Botanical Press",
-                    "zh-CN": "植物标本集"
-                  }
-                },
-                {
-                  "value": "kilde-roastery",
-                  "label": {
-                    "en": "Kilde Roastery",
-                    "zh-CN": "溪岸烘焙坊"
-                  }
-                },
-                {
-                  "value": "alder-studio",
-                  "label": {
-                    "en": "Alder Studio",
-                    "zh-CN": "桤木建筑事务所"
-                  }
-                }
-              ]
+              }
             }
           }
         }
