@@ -186,7 +186,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: petauron/vastora
-          ref: 6b7d40f4e4dd92b5595b04cc0cf43d5aa51e9566
+          ref: eef21abfa794b990d9ef2eac91159c9fc73ce53d
           path: vastora-consumer
           persist-credentials: false
       - if: steps.scope.outputs.go == 'true'
