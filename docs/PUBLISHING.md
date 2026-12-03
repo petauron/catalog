@@ -1,8 +1,11 @@
 # Independent signed catalog publication
 
-See [Content-addressed distribution](DISTRIBUTION.md) for publishing the
-signed directory backed by `.vast` packages and digest objects. The procedures
-below apply to the historical catalog publisher.
+> **Historical reference:** The legacy `publish.yml` / `catalog/catalog.json`
+> publisher workflows, helper scripts, and static recipe files have been retired
+> and removed from the repository. See [Content-addressed distribution](DISTRIBUTION.md)
+> and `catalog/distribution.json` for the active signed distribution pipeline.
+> The sections below are retained only as historical reference for earlier
+> `catalog-rN` revisions.
 
 The catalog is a release product, not a deployment controller. Its pipeline never
 contacts a Center or Agent. Clients retain the `vastora-official` identity,

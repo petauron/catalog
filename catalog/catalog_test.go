@@ -225,7 +225,7 @@ func TestPortableContractCaseMatrix(t *testing.T) {
 
 func TestOfficialCatalogMatchesCurrentContract(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("catalog.json")
+	raw, err := os.ReadFile(filepath.Join("testdata", "v4", "valid-catalog.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
