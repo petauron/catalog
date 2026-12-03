@@ -78,7 +78,7 @@ func TestPublishedSchemasCompileAndValidateV4Fixtures(t *testing.T) {
 	if err := runtimeSchema.Validate(invalidEmptyValue); err == nil {
 		t.Fatal("runtime schema accepted zero-service native v3 contract without shared-caddy-files")
 	}
-	for _, name := range []string{"catalog.json", "testdata/v4/valid-catalog.json", "testdata/v4/valid/integer-decimal.json", "testdata/v4/valid/integer-exponent.json"} {
+	for _, name := range []string{"testdata/v4/valid-catalog.json", "testdata/v4/valid/integer-decimal.json", "testdata/v4/valid/integer-exponent.json"} {
 		raw, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

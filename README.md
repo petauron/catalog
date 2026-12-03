@@ -20,29 +20,25 @@ source. Signed metadata uses a long-lived expiry, so an unchanged catalog remain
 installable without scheduled or manual renewal. Previously accepted clients
 reject older revisions; a new client cannot detect a mirror hiding newer releases.
 
-- [Publication, credentials, and recovery](docs/PUBLISHING.md)
-- [Review-only Glivela release handoff](docs/PUBLISHING.md#glivela-review-only-release-handoff)
-- [Glivela native delivery for IPv6-only nodes](docs/PUBLISHING.md#glivela-native-delivery-on-ipv6-only-nodes)
+- [Content-addressed distribution](docs/DISTRIBUTION.md)
+- [Reviewed distribution source](catalog/distribution.json)
+- [Reviewed release sources](catalog/sources.json)
+- [Historical publication, credentials, and recovery notes](docs/PUBLISHING.md)
 - [Glivela native installation handover](docs/GLIVELA-HANDOVER.md)
 - [Managed static websites](docs/STATIC-SITES.md)
 - [Shared Caddy source handoff](docs/STATIC-SITES.md#shared-caddy-source-handoff)
 - [Maintenance-window migration and acceptance](docs/MIGRATION.md)
-- [Production schema 3 recipes](catalog/catalog-v3.json)
-- [Deferred schema 4 recipes](catalog/catalog.json)
-- [Reviewed release sources](catalog/sources.json)
 
 Development is through feature branches and PRs. Run `npm ci --ignore-scripts`,
 `npm test`, and `go test ./...` for isolated protocol and publishing checks.
-`go run ./cmd/catalog-check --catalog catalog/catalog.json --root-directory
-catalog/trust` validates reviewed recipes and roots without fetching app binaries;
-`--artifacts` additionally downloads and checks artifacts but never executes them.
+`go run ./cmd/catalog-check --distribution-source catalog/distribution.json`
+validates the reviewed content-addressed distribution source without fetching
+app binaries.
 
-The production publisher uses the existing schema 3 wire format. Its completed
-cutover is recorded in `catalog/migration.json`; [catalog-r8](https://github.com/petauron/catalog/releases/tag/catalog-r8)
-delivered Pulse Service and Agent alpha.5 through the verified release-input path.
-Schema 4 recipes and the runtime migration remain deferred. Publication still
-requires both the reviewed cutover record and the protected environment gate;
-neither may be bypassed to recover a failed publication.
+Production publication uses the content-addressed distribution pipeline backed
+by `catalog/distribution.json` and signed TUF metadata (see
+[docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)). Publication still requires the
+protected environment gate; failed publications are never bypassed.
 
 ## License and provenance
 

@@ -6,9 +6,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { applyRelease, compareVersions, fetchBounded, parseChecksums, resolveGlivelaUIRevision, sha256, validateRequest, verifyRelease, verifyReleaseIdentity, verifyRecoveryProvenance } from "./release-source.mjs";
-import { stageGlivelaNative } from "./stage-glivela-native.mjs";
-import { stageSenlunNative } from "./stage-senlun-native.mjs";
-import { mergeReviewedRecipes } from "./catalog-plan.mjs";
 
 const registry = JSON.parse(readFileSync(new URL("../catalog/sources.json", import.meta.url)));
 const rule = registry.sources.senlun;
@@ -218,8 +215,33 @@ test("an independent Senlun release uses the Agent version and preserves it on S
     "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-amd64.tar.gz",
     "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-arm64.tar.gz",
   ]);
-  const catalog = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  catalog.apps.find(app => app.id === "senlun").version = "0.1.0-alpha.4";
+  const catalog = {
+    schemaVersion: 4,
+    apps: [
+      {
+        id: "senlun",
+        version: "0.1.0-alpha.4",
+        packageRevision: 1,
+        images: [{ name: "senlun", reference: "old" }],
+        runtime: { kind: "docker", version: 1, docker: { containers: [{ name: "senlun", image: "senlun", environment: {} }] } },
+      },
+      {
+        id: "senlun-agent",
+        version: "0.1.0-alpha.4",
+        packageRevision: 1,
+        runtime: {
+          kind: "native",
+          version: 2,
+          requiredCapabilities: ["native-services"],
+          nativeServices: {
+            namespace: "senlun-agent",
+            services: [{ name: "agent", process: { artifact: "senlun-agent", executable: "senlun-agent", environment: {}, files: [{ path: "senlun-agent" }] } }],
+          },
+        },
+        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "senlun-agent", operatingSystem: "linux", architecture, url: "old", sha256: "old" })),
+      },
+    ],
+  };
   const next = applyRelease(catalog, verified, rule);
   const agent = next.apps.find(app => app.id === "senlun-agent");
   assert.equal(agent.runtime.version, 3);
@@ -346,34 +368,6 @@ test("updates only declared artifact coordinates, preserves recipe revisions and
   assert.deepEqual(applyRelease(next, verified, rule), next);
   assert.throws(() => applyRelease(next, { ...verified, version: "0.1.0-alpha.4" }, rule), /rollback/);
   assert.throws(() => applyRelease(next, { ...verified, image: "changed" }, rule), /immutable/);
-});
-
-test("one verified release updates both production Senlun recipes without changing configuration", async t => {
-  const fixture = releaseFixture(t);
-  const verified = await fixture.verify();
-  const input = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  for (const app of input.apps) if (app.id === rule.imageApp || app.id === rule.artifactApp) app.version = "0.1.0-alpha.4";
-  const original = structuredClone(input);
-  const next = applyRelease(input, verified, rule);
-  for (const app of next.apps) {
-    const previous = original.apps.find(item => item.id === app.id);
-    if (app.id === rule.imageApp || app.id === rule.artifactApp) {
-      assert.equal(app.version, verified.version);
-      app.version = previous.version;
-      if (app.id === rule.imageApp) {
-        assert.equal(app.images.find(item => item.name === rule.imageName).reference, verified.image);
-        app.images = previous.images;
-      } else {
-        assert.deepEqual(app.artifacts.map(({ architecture, url, sha256 }) => ({ architecture, url, sha256 })), verified.artifacts.map(({ architecture, url, sha256 }) => ({ architecture, url, sha256 })));
-        app.artifacts = app.artifacts.map(artifact => {
-          const old = previous.artifacts.find(item => item.architecture === artifact.architecture);
-          return { ...artifact, url: old.url, sha256: old.sha256 };
-        });
-      }
-    }
-    assert.deepEqual(app, previous);
-  }
-  assert.deepEqual(input, original);
 });
 
 function glivelaFixture(t, { split = false } = {}) {
@@ -553,7 +547,33 @@ test("glivela release verification attests image, metadata and archives, checks 
     assert.ok(args.includes("refs/heads/main"));
     assert.ok(args.includes("--deny-self-hosted-runners"));
   }
-  const input = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
+  const input = {
+    schemaVersion: 4,
+    apps: [
+      {
+        id: "glivela",
+        version: "0.1.0",
+        packageRevision: 1,
+        images: [{ name: "controller", reference: "old" }],
+        runtime: { kind: "docker", version: 1, docker: { containers: [{ name: "controller", image: "controller" }] } },
+      },
+      {
+        id: "glivela-agent",
+        version: "0.1.0",
+        packageRevision: 1,
+        runtime: {
+          kind: "native",
+          version: 2,
+          requiredCapabilities: ["native-services"],
+          nativeServices: {
+            namespace: "glivela",
+            services: [{ name: "node", process: { artifact: "bundle", executable: "glivela" } }],
+          },
+        },
+        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "bundle", operatingSystem: "linux", architecture, url: "old", sha256: "old" })),
+      },
+    ],
+  };
   const original = structuredClone(input);
   const next = applyRelease(input, verified, registry.sources.glivela);
   for (const id of ["glivela", "glivela-agent"]) {
@@ -578,6 +598,7 @@ test("glivela release verification attests image, metadata and archives, checks 
   assert.deepEqual(input, original);
   assert.deepEqual(applyRelease(next, verified, registry.sources.glivela), next);
   assert.throws(() => applyRelease(next, { ...verified, version: "0.1.1" }, registry.sources.glivela), /rollback/);
+  assert.throws(() => applyRelease(next, { ...verified, nodeHost: undefined }, registry.sources.glivela), /cannot use a release/);
 });
 
 test("glivela release verification fails closed on CI gate, attestation, TCP budget, or UI digest mismatch", async t => {
@@ -594,44 +615,6 @@ test("glivela release verification fails closed on CI gate, attestation, TCP bud
       await assert.rejects(f.verify(), expected);
     });
   }
-});
-
-test("unified Glivela recipe is materialized only from attested supporting bundles", async t => {
-  const fixture = glivelaFixture(t);
-  fixture.runtimeByArch.amd64.nodeHost = "v1";
-  fixture.runtimeByArch.arm64.nodeHost = "v1";
-  const verified = await fixture.verify();
-  const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  const rule = registry.sources.glivela;
-  const active = applyRelease(reviewed, verified, rule);
-  const agent = active.apps.find(app => app.id === "glivela-agent");
-  assert.ok(agent);
-  assert.equal(agent.version, verified.version);
-  assert.deepEqual(agent.config.map(field => field.key), ["controller_url", "network_interface", "ca_pem", "backend_port"]);
-  const backendPort = agent.config.find(field => field.key === "backend_port");
-  assert.equal(backendPort.type, "integer");
-  assert.equal(backendPort.required, false);
-  assert.equal(backendPort.secret, false);
-  assert.deepEqual(agent.services, [{ name: "proxy", protocol: "tcp", proxyProtocol: "v2", containerPort: 10443, hostPortField: "backend_port" }]);
-  const manager = agent.runtime.nativeServices.services.find(service => service.name === "node").process;
-  assert.deepEqual(manager.credentials, { ca: "ca_pem" });
-  const bootstrap = manager.configFiles.find(file => file.path === "node.json").values;
-  assert.equal(bootstrap.mode.literal, "node-host");
-  for (const role of [bootstrap.entryNode.object, bootstrap.landingNode.object]) {
-    assert.equal(role.certificate, undefined);
-    assert.equal(role.key, undefined);
-  }
-  assert.deepEqual(mergeReviewedRecipes(reviewed, active).apps.find(app => app.id === agent.id), agent);
-  const withRetiredHost = structuredClone(active);
-  for (const retiredId of ["glivela-host", "glivela-entry", "glivela-node", "glivela-dual"]) {
-    withRetiredHost.apps.push({ ...structuredClone(agent), id: retiredId });
-  }
-  const mergedWithoutRetired = mergeReviewedRecipes(reviewed, withRetiredHost);
-  for (const retiredId of ["glivela-host", "glivela-entry", "glivela-node", "glivela-dual"]) {
-    assert.equal(mergedWithoutRetired.apps.find(app => app.id === retiredId), undefined);
-  }
-  assert.deepEqual(applyRelease(active, verified, rule), active);
-  assert.throws(() => applyRelease(active, { ...verified, nodeHost: undefined }, rule), /cannot use a release/);
 });
 
 test("resolveGlivelaUIRevision resolves exact protected-main commit and fails closed on draft or version mismatch", () => {
@@ -654,84 +637,6 @@ test("resolveGlivelaUIRevision resolves exact protected-main commit and fails cl
   assert.throws(() => resolveGlivelaUIRevision("0.2.0", glivelaRule, apiMap({ release: { draft: true } })), /not published/);
   assert.throws(() => resolveGlivelaUIRevision("0.2.0", glivelaRule, apiMap({ protected: false })), /protected main/);
   assert.throws(() => resolveGlivelaUIRevision("0.2.0", glivelaRule, apiMap({ uiVersion: "0.1.1" })), /package version differs/);
-});
-
-test("stageGlivelaNative refuses non-protected environments before calling GitHub", async () => {
-  let called = false;
-  await assert.rejects(
-    stageGlivelaNative({
-      env: { CATALOG_PRODUCTION_ENABLED: "false", GITHUB_REPOSITORY: "petauron/catalog", GITHUB_REF: "refs/heads/main", GITHUB_SHA: "a".repeat(40), RUNNER_TEMP: "/tmp" },
-      staging: "/tmp/glivela-native-mirror",
-      run: () => { called = true; return Buffer.from("{}"); },
-    }),
-    /protected official publication job/,
-  );
-  assert.equal(called, false);
-});
-
-test("stageSenlunNative refuses non-protected environments and stages verified native bundles with product metadata", async t => {
-  let called = false;
-  await assert.rejects(
-    stageSenlunNative({
-      env: { CATALOG_PRODUCTION_ENABLED: "false", GITHUB_REPOSITORY: "petauron/catalog", GITHUB_REF: "refs/heads/main", GITHUB_SHA: "a".repeat(40), RUNNER_TEMP: "/tmp" },
-      staging: "/tmp/senlun-native-mirror",
-      run: () => { called = true; return Buffer.from("{}"); },
-    }),
-    /protected official publication job/,
-  );
-  assert.equal(called, false);
-  const fixture = releaseFixture(t);
-  const staging = path.join(fixture.directory, "senlun-native-mirror");
-  const staged = await stageSenlunNative({
-    env: {
-      CATALOG_PRODUCTION_ENABLED: "true",
-      GITHUB_REPOSITORY: "petauron/catalog",
-      GITHUB_REF: "refs/heads/main",
-      GITHUB_SHA: "e".repeat(40),
-      RUNNER_TEMP: fixture.directory,
-      CATALOG_SOURCE_TAG: request.tag,
-      CATALOG_SOURCE_SHA: request.sha,
-      CATALOG_SOURCE_RUN_ID: request.runId,
-    },
-    staging,
-    run: fixture.run,
-    download: fixture.download,
-  });
-  assert.equal(fixture.mirrored.length, 0);
-  assert.equal(staged.product, "senlun");
-  assert.equal(staged.version, "0.1.0-alpha.5");
-  assert.equal(staged.artifacts.length, 2);
-  const plan = JSON.parse(readFileSync(path.join(staging, "mirror.json"), "utf8"));
-  assert.deepEqual(plan, staged);
-  for (const item of plan.artifacts) {
-    assert.deepEqual(readFileSync(path.join(staging, item.name)), fixture.raw.get(item.name));
-  }
-});
-
-test("static Daylight release produces a zero-service content-only recipe without Caddy", () => {
-  const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  const rule = JSON.parse(readFileSync(new URL("../catalog/sources.json", import.meta.url))).sources.daylight;
-  const old = reviewed.apps.find(app => app.id === "daylight");
-  const version = old.version.split(".").map((part, index) => index === 0 ? Number(part) + 1 : 0).join(".");
-  const artifacts = ["amd64", "arm64"].map(architecture => ({
-    name: "daylight", architecture, operatingSystem: "linux", format: "tar.gz",
-    url: `https://downloads.example.invalid/daylight-v${version}.tar.gz`, sha256: "a".repeat(64),
-  }));
-  const candidate = { version, artifacts };
-  const result = applyRelease(reviewed, candidate, rule);
-  const next = result.apps.find(app => app.id === "daylight");
-  const bundle = next.runtime.nativeServices;
-  assert.equal(old.runtime.version, 3);
-  assert.equal(next.runtime.version, 3);
-  assert.ok(next.runtime.requiredCapabilities.includes("shared-caddy-files"));
-  assert.ok(next.runtime.requiredCapabilities.includes("native-packages"));
-  assert.equal(next.runtime.storage, undefined);
-  assert.deepEqual(bundle.users, []);
-  assert.deepEqual(bundle.services, []);
-  assert.deepEqual(bundle.package, { artifact: "daylight", bundle: "site" });
-  assert.deepEqual(next.artifacts, artifacts);
-  assert.deepEqual(applyRelease(result, candidate, rule), result);
-  assert.deepEqual(mergeReviewedRecipes(reviewed, result).apps.find(app => app.id === "daylight"), next);
 });
 
 test("multi-site Sites release verifies sites.json and tree and produces a zero-service content-only recipe", async t => {
@@ -936,8 +841,33 @@ test("Glivela attests each split archive and preserves the signed runtime layout
   assert.equal(verified.stagedFiles.length, 6);
   assert.equal(fixture.calls.filter(args => args[0] === "gh" && args[1] === "attestation").length, 8);
   assert.ok(verified.artifacts.some(item => item.url.endsWith("/iperf3/v3.22/iperf3-v3.22-linux-arm64.tar.gz")));
-  const reviewed = JSON.parse(readFileSync(new URL("../catalog/catalog.json", import.meta.url)));
-  for (const id of ["glivela", "glivela-agent"]) reviewed.apps.find(app => app.id === id).version = "0.1.0";
+  const reviewed = {
+    schemaVersion: 4,
+    apps: [
+      {
+        id: "glivela",
+        version: "0.1.0",
+        packageRevision: 1,
+        images: [{ name: "controller", reference: "old" }],
+        runtime: { kind: "docker", version: 1, docker: { containers: [{ name: "controller", image: "controller" }] } },
+      },
+      {
+        id: "glivela-agent",
+        version: "0.1.0",
+        packageRevision: 1,
+        runtime: {
+          kind: "native",
+          version: 2,
+          requiredCapabilities: ["native-services"],
+          nativeServices: {
+            namespace: "glivela",
+            services: [{ name: "node", process: { artifact: "bundle", executable: "glivela", files: [{ path: "glivela" }] } }],
+          },
+        },
+        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "bundle", operatingSystem: "linux", architecture, url: "old", sha256: "old" })),
+      },
+    ],
+  };
   const candidate = applyRelease(reviewed, verified, registry.sources.glivela);
   const node = candidate.apps.find(app => app.id === "glivela-agent");
   assert.equal(node.runtime.version, 3);
@@ -945,5 +875,4 @@ test("Glivela attests each split archive and preserves the signed runtime layout
   assert.equal(node.runtime.nativeServices.package.bundle, "bundle");
   assert.deepEqual(node.runtime.nativeServices.package.dependencies.map(dependency => dependency.artifact), ["xray", "iperf3"]);
   assert.ok(node.runtime.nativeServices.services.every(service => service.process.bundle === "bundle" && !service.process.files));
-  assert.deepEqual(mergeReviewedRecipes(reviewed, candidate).apps.find(app => app.id === "glivela-agent"), node);
 });

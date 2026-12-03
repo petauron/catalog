@@ -120,7 +120,7 @@ func TestPublisherCLIProducesIndependentlyVerifiedUpgradeAndRetainsHistory(t *te
 	if err := os.WriteFile(filepath.Join(directory, "root.json"), rootBytes, 0600); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := os.ReadFile("../../catalog/catalog.json")
+	payload, err := os.ReadFile("../../catalog/testdata/v4/valid-catalog.json")
 	if err != nil {
 		t.Fatal(err)
 	}

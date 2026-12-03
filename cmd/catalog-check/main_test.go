@@ -40,7 +40,7 @@ func TestCatalogCheckRequiresReviewedRootsWhenRequested(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no reviewed public roots") {
 		t.Fatalf("root requirement was not checked first: %v", err)
 	}
-	if err := run([]string{"--catalog", "../../catalog/catalog.json"}); err != nil {
+	if err := run([]string{"--catalog", "../../catalog/testdata/v4/valid-catalog.json"}); err != nil {
 		t.Fatalf("contract checking without optional root validation failed: %v", err)
 	}
 }
