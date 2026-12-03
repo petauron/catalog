@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { applyRelease, compareVersions, fetchBounded, parseChecksums, resolveGlivelaUIRevision, sha256, validateRequest, verifyRelease, verifyReleaseIdentity, verifyRecoveryProvenance } from "./release-source.mjs";
@@ -730,6 +732,173 @@ test("static Daylight release produces a zero-service content-only recipe withou
   assert.deepEqual(next.artifacts, artifacts);
   assert.deepEqual(applyRelease(result, candidate, rule), result);
   assert.deepEqual(mergeReviewedRecipes(reviewed, result).apps.find(app => app.id === "daylight"), next);
+});
+
+test("multi-site Sites release verifies sites.json and tree and produces a zero-service content-only recipe", async t => {
+  const sitesRule = registry.sources.sites;
+  const sha = "c".repeat(40);
+  const prHead = "d".repeat(40);
+  const req = { application: "sites", runId: "456", sha, tag: "v0.1.0" };
+  assert.equal(validateRequest(req, registry), sitesRule);
+
+  const stage = mkdtempSync(path.join(tmpdir(), "sites-release-test-"));
+  t.after(() => rmSync(stage, { recursive: true, force: true }));
+  const sitesJSON = JSON.stringify({
+    schemaVersion: 1,
+    defaultSite: "sugar-glider",
+    sites: [
+      {
+        id: "sugar-glider",
+        name: { en: "Sugar Glider Club", "zh-CN": "蜜袋鼯俱乐部" },
+        description: { en: "Bilingual guide.", "zh-CN": "双语科普站。" },
+        entry: "index.html",
+      },
+      {
+        id: "studio",
+        name: { en: "Studio", "zh-CN": "工作室" },
+        description: { en: "Studio landing page.", "zh-CN": "工作室主页。" },
+        entry: "index.html",
+      },
+    ],
+  }, null, 2) + "\n";
+  const files = {
+    "LICENSE": "Apache-2.0\n",
+    "README.md": "# Sites\n",
+    "sites.json": sitesJSON,
+    "sites/sugar-glider/index.html": "<!doctype html><h1>Sugar Glider</h1>\n",
+    "sites/studio/index.html": "<!doctype html><h1>Studio</h1>\n",
+    "sites/studio/assets/style.css": "body{margin:0}\n",
+  };
+  const manifest = {
+    files: Object.entries(files).sort(([a], [b]) => a.localeCompare(b)).map(([filePath, text]) => ({
+      path: filePath,
+      sha256: sha256(Buffer.from(text)),
+      executable: false,
+    })),
+  };
+  const srcDir = path.join(stage, "src");
+  mkdirSync(srcDir, { recursive: true });
+  for (const [rel, text] of Object.entries({ ...files, "manifest.json": JSON.stringify(manifest) })) {
+    const full = path.join(srcDir, rel);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, text, { mode: 0o644 });
+  }
+  const archiveName = "sites-v0.1.0.tar.gz";
+  const archivePath = path.join(stage, archiveName);
+  execFileSync("tar", ["-czf", archivePath, "-C", srcDir, ...Object.keys(files).sort(), "manifest.json"]);
+  const archiveBytes = readFileSync(archivePath);
+  const archiveDigest = sha256(archiveBytes);
+  const releaseJSONBytes = Buffer.from(JSON.stringify({ version: "0.1.0", archives: { [archiveName]: archiveDigest } }) + "\n");
+  const sumsBytes = Buffer.from(`${archiveDigest}  ${archiveName}\n`);
+
+  const blobSHA = text => {
+    const raw = Buffer.from(text);
+    return createHash("sha1").update(`blob ${raw.length}\0`).update(raw).digest("hex");
+  };
+  const treeSHA = "e".repeat(40);
+  const makeTree = extraEntries => [
+    { path: "sites.json", type: "blob", mode: "100644", sha: blobSHA(sitesJSON), size: Buffer.byteLength(sitesJSON) },
+    { path: "sites", type: "tree", mode: "040000", sha: "f".repeat(40) },
+    { path: "sites/sugar-glider", type: "tree", mode: "040000", sha: "f".repeat(40) },
+    { path: "sites/studio", type: "tree", mode: "040000", sha: "f".repeat(40) },
+    ...Object.entries(files)
+      .filter(([name]) => name.startsWith("sites/"))
+      .map(([name, text]) => ({ path: name, type: "blob", mode: "100644", sha: blobSHA(text), size: Buffer.byteLength(text) })),
+    ...extraEntries,
+  ];
+  const makeRun = (extraTree = []) => (cmd, args) => {
+    if (cmd === "tar") return execFileSync(cmd, args);
+    assert.equal(cmd, "gh");
+    const endpoint = args.at(-1);
+    const encodedContent = text => Buffer.from(JSON.stringify({
+      type: "file", encoding: "base64", size: Buffer.byteLength(text), content: Buffer.from(text).toString("base64"),
+    }));
+    if (endpoint === "repos/petauron/sites/releases/tags/v0.1.0") {
+      return Buffer.from(JSON.stringify({
+        tag_name: "v0.1.0", draft: false, published_at: "2026-12-03T00:00:00Z", prerelease: false,
+        target_commitish: sha, author: { login: "github-actions[bot]" },
+        assets: [
+          { id: 1, name: archiveName, state: "uploaded", size: archiveBytes.length, digest: `sha256:${archiveDigest}`, browser_download_url: `https://github.com/petauron/sites/releases/download/v0.1.0/${archiveName}` },
+          { id: 2, name: "release.json", state: "uploaded", size: releaseJSONBytes.length, digest: `sha256:${sha256(releaseJSONBytes)}`, browser_download_url: "https://github.com/petauron/sites/releases/download/v0.1.0/release.json" },
+          { id: 3, name: "SHA256SUMS", state: "uploaded", size: sumsBytes.length, digest: `sha256:${sha256(sumsBytes)}`, browser_download_url: "https://github.com/petauron/sites/releases/download/v0.1.0/SHA256SUMS" },
+        ],
+      }));
+    }
+    if (endpoint === "repos/petauron/sites/actions/runs/456") {
+      return Buffer.from(JSON.stringify({
+        id: 456, head_sha: sha, head_branch: "main", path: ".github/workflows/release.yml", event: "push",
+        repository: { full_name: "petauron/sites" }, head_repository: { full_name: "petauron/sites" }, status: "completed", conclusion: "success",
+      }));
+    }
+    if (endpoint === "repos/petauron/sites/actions/runs/456/jobs?filter=latest&per_page=100") {
+      return Buffer.from(JSON.stringify([{ jobs: [{ name: "publish", status: "completed", conclusion: "success" }] }]));
+    }
+    if (endpoint === "repos/petauron/sites/git/ref/tags/v0.1.0") return Buffer.from(JSON.stringify({ object: { type: "commit", sha } }));
+    if (endpoint === `repos/petauron/sites/compare/${sha}...main`) return Buffer.from(JSON.stringify({ status: "identical" }));
+    if (endpoint === "repos/petauron/sites/branches/main") return Buffer.from(JSON.stringify({ protected: true }));
+    if (endpoint === `repos/petauron/sites/commits/${sha}/pulls?per_page=100`) {
+      return Buffer.from(JSON.stringify([[{
+        merged_at: "2026-12-03T00:00:00Z", merge_commit_sha: sha,
+        base: { ref: "main", repo: { full_name: "petauron/sites" } },
+        head: { sha: prHead, repo: { full_name: "petauron/sites" } },
+      }]]));
+    }
+    if (endpoint === `repos/petauron/sites/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${prHead}&per_page=100`) {
+      return Buffer.from(JSON.stringify([{ workflow_runs: [{
+        id: 789, run_number: 1, head_sha: prHead, path: ".github/workflows/ci.yml", event: "pull_request",
+        repository: { full_name: "petauron/sites" }, head_repository: { full_name: "petauron/sites" }, status: "completed", conclusion: "success",
+      }] }]));
+    }
+    if (endpoint === "repos/petauron/sites/actions/runs/789/jobs?filter=latest&per_page=100") {
+      return Buffer.from(JSON.stringify([{ jobs: [{ name: "verify", status: "completed", conclusion: "success" }] }]));
+    }
+    if (endpoint === `repos/petauron/sites/contents/.release-please-manifest.json?ref=${sha}`) return encodedContent('{"." : "0.1.0"}\n');
+    if (endpoint === `repos/petauron/sites/contents/version.txt?ref=${sha}`) return encodedContent("0.1.0\n");
+    if (endpoint === `repos/petauron/sites/contents/sites.json?ref=${sha}`) return encodedContent(sitesJSON);
+    if (endpoint === `repos/petauron/sites/git/commits/${sha}`) return Buffer.from(JSON.stringify({ tree: { sha: treeSHA } }));
+    if (endpoint === `repos/petauron/sites/git/trees/${treeSHA}?recursive=1`) return Buffer.from(JSON.stringify({ truncated: false, tree: makeTree(extraTree) }));
+    if (endpoint === "repos/petauron/sites/releases/assets/1") return archiveBytes;
+    if (endpoint === "repos/petauron/sites/releases/assets/2") return releaseJSONBytes;
+    if (endpoint === "repos/petauron/sites/releases/assets/3") return sumsBytes;
+    throw new Error("unexpected endpoint: " + endpoint);
+  };
+
+  const verified = await verifyRelease(req, registry, path.join(stage, "work-ok"), makeRun(), undefined, { verifyMirror: false });
+  assert.equal(verified.version, "0.1.0");
+  assert.equal(verified.defaultSite, "sugar-glider");
+  assert.deepEqual(verified.sites, ["sugar-glider", "studio"]);
+  assert.equal(verified.artifacts.length, 2);
+
+  await assert.rejects(
+    verifyRelease(req, registry, path.join(stage, "work-bad"), makeRun([{ path: "sites/undeclared", type: "tree", mode: "040000", sha: "f".repeat(40) }]), undefined, { verifyMirror: false }),
+    /undeclared site directory/,
+  );
+
+  const syntheticCatalog = {
+    schemaVersion: 4,
+    apps: [{
+      id: "sites",
+      version: "0.0.1",
+      runtime: {
+        kind: "native",
+        version: 3,
+        requiredCapabilities: ["native-services", "shared-caddy", "shared-caddy-files", "native-packages"],
+        nativeServices: { namespace: "sites", users: [], services: [], package: { artifact: "sites", bundle: "sites" } },
+      },
+      artifacts: [],
+    }],
+  };
+  const applied = applyRelease(syntheticCatalog, verified, sitesRule);
+  const app = applied.apps[0];
+  assert.equal(app.version, "0.1.0");
+  assert.deepEqual(app.runtime.nativeServices, {
+    namespace: "sites",
+    users: [],
+    services: [],
+    package: { artifact: "sites", bundle: "sites" },
+  });
+  assert.deepEqual(app.artifacts, verified.artifacts);
+  assert.deepEqual(applyRelease(applied, verified, sitesRule), applied);
 });
 
 test("Glivela attests each split archive and preserves the signed runtime layout", async t => {

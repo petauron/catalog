@@ -8,6 +8,7 @@ import { uploadDistributionBlob, verifyPublicDistributionBlob } from "./upload-d
 
 const products = {
   daylight: { component: "daylight", dependencies: [] },
+  sites: { component: "sites", dependencies: [] },
   glivela: { component: "glivela-agent", dependencies: ["xray", "iperf3"] },
   senlun: { component: "senlun-agent", dependencies: [] },
 };

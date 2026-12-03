@@ -320,7 +320,7 @@ export function reconcileCatalog(env = process.env, run = execute) {
       console.log(`Skipping ${application} ${candidate.tag_name}: could not resolve tag commit`);
       continue;
     }
-    if ((rule.nativeMirror === true || rule.archivePrefix === "daylight") && candidate.target_commitish !== sha) {
+    if ((rule.nativeMirror === true || rule.archivePrefix === "daylight" || rule.archivePrefix === "sites") && candidate.target_commitish !== sha) {
       console.log(`Skipping ${application} ${candidate.tag_name}: release target commit differs from tag commit ${sha}`);
       continue;
     }
