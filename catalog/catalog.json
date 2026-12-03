@@ -1892,7 +1892,16 @@
           },
           "required": true,
           "secret": false,
-          "default": "sugar-glider"
+          "default": "sugar-glider",
+          "options": [
+            {
+              "value": "sugar-glider",
+              "label": {
+                "en": "Sugar Glider Club",
+                "zh-CN": "蜜袋鼯俱乐部"
+              }
+            }
+          ]
         }
       ],
       "artifacts": [
