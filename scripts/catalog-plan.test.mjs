@@ -136,10 +136,11 @@ test("production recipes use schema 4 and reviewed runtime declarations", () => 
     assert.ok(app.packageRevision > 0);
     const glivela = app.id === "glivela-agent";
     const daylight = app.id === "daylight";
+    const sites = app.id === "sites";
     const senlunAgent = app.id === "senlun-agent";
-    assert.equal(app.runtime?.version, daylight ? 3 : glivela || senlunAgent ? 2 : 1);
-    const portable = ["glivela-agent", "senlun-agent", "daylight"].includes(app.id);
-    if (glivela || daylight || senlunAgent) assert.equal(app.runtime.kind, portable ? "native" : "systemd");
+    assert.equal(app.runtime?.version, daylight || sites ? 3 : glivela || senlunAgent ? 2 : 1);
+    const portable = ["glivela-agent", "senlun-agent", "daylight", "sites"].includes(app.id);
+    if (glivela || daylight || sites || senlunAgent) assert.equal(app.runtime.kind, portable ? "native" : "systemd");
     if (glivela) {
       assert.equal(app.runtime.kind, "native");
       assert.equal(app.runtime.nativeServices.namespace, "glivela");

@@ -1835,6 +1835,116 @@
         "service": "web",
         "path": "/"
       }
+    },
+    {
+      "id": "sites",
+      "version": "0.1.0",
+      "packageRevision": 1,
+      "name": {
+        "en": "Sites",
+        "zh-CN": "静态主站"
+      },
+      "description": {
+        "en": "Multi-site static website bundle served by the host's shared managed Caddy. Select a packaged site (such as sugar-glider) and switch anytime without re-downloading; certificates are managed by Center.",
+        "zh-CN": "多主题纯静态主站合集，由主机共用的受管 Caddy 提供服务，可按节点选择展示站点（如 sugar-glider）并随时热切换，证书由主控统一管理。"
+      },
+      "license": "Apache-2.0",
+      "config": [
+        {
+          "key": "hostname",
+          "type": "string",
+          "label": {
+            "en": "Exact hostname",
+            "zh-CN": "精确域名"
+          },
+          "description": {
+            "en": "Use one owned DNS name, without a scheme, port, path or wildcard.",
+            "zh-CN": "填写一个自有域名，不含协议、端口、路径或通配符。"
+          },
+          "required": true,
+          "secret": false
+        },
+        {
+          "key": "http_port",
+          "type": "integer",
+          "label": {
+            "en": "Private HTTP port",
+            "zh-CN": "私网 HTTP 端口"
+          },
+          "description": {
+            "en": "Private origin and health endpoint; choose an unused high port.",
+            "zh-CN": "私网源站和健康检查端口；选择未占用的高位端口。"
+          },
+          "required": true,
+          "secret": false,
+          "default": 24481
+        },
+        {
+          "key": "site",
+          "type": "string",
+          "label": {
+            "en": "Site theme",
+            "zh-CN": "展示站点"
+          },
+          "description": {
+            "en": "Packaged site ID declared in sites.json (available: sugar-glider).",
+            "zh-CN": "选择包内 sites.json 声明的站点 ID（当前可选：sugar-glider）。"
+          },
+          "required": true,
+          "secret": false,
+          "default": "sugar-glider"
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "sites",
+          "operatingSystem": "linux",
+          "architecture": "amd64",
+          "url": "https://downloads.petauron.com/releases/sites/v0.1.0/sites-v0.1.0.tar.gz",
+          "sha256": "cb80c98807c78f10d95543a27c12590f330fc0948a9da09eb7258b706473e7cf",
+          "format": "tar.gz"
+        },
+        {
+          "name": "sites",
+          "operatingSystem": "linux",
+          "architecture": "arm64",
+          "url": "https://downloads.petauron.com/releases/sites/v0.1.0/sites-v0.1.0.tar.gz",
+          "sha256": "cb80c98807c78f10d95543a27c12590f330fc0948a9da09eb7258b706473e7cf",
+          "format": "tar.gz"
+        }
+      ],
+      "runtime": {
+        "kind": "native",
+        "version": 3,
+        "requiredCapabilities": [
+          "native-services",
+          "shared-caddy",
+          "shared-caddy-files",
+          "native-packages"
+        ],
+        "nativeServices": {
+          "namespace": "sites",
+          "users": [],
+          "services": [],
+          "package": {
+            "artifact": "sites",
+            "bundle": "sites"
+          }
+        }
+      },
+      "services": [
+        {
+          "name": "web",
+          "protocol": "http",
+          "containerPort": 24480,
+          "hostPortField": "http_port",
+          "healthPath": "/healthz"
+        }
+      ],
+      "homepage": {
+        "service": "web",
+        "path": "/"
+      }
     }
   ]
 }
