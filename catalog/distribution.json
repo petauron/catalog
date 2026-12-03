@@ -48,6 +48,14 @@
             "version": "v0.18.0"
           },
           "sha256": ""
+        },
+        {
+          "release": {
+            "component": "sites",
+            "version": "v0.1.0",
+            "revision": 2
+          },
+          "sha256": ""
         }
       ],
       "presentation": {
@@ -309,6 +317,49 @@
               "description": {
                 "en": "An HTTPS URL ending in / that this host can reach without an interactive browser login, for example https://monitor.example.com/. The service can be installed independently of Vastora.",
                 "zh-CN": "本机无需浏览器交互登录即可访问、以 / 结尾的 HTTPS 地址，例如 https://monitor.example.com/。监控主机可以独立于 Vastora 安装。"
+              }
+            }
+          }
+        },
+        "sites": {
+          "name": {
+            "en": "Sites",
+            "zh-CN": "静态主站"
+          },
+          "description": {
+            "en": "Multi-site static website bundle served by the host's shared managed Caddy. Select a packaged site (such as sugar-glider) and switch anytime without re-downloading; certificates are managed by Center.",
+            "zh-CN": "多主题纯静态主站合集，由主机共用的受管 Caddy 提供服务，可按节点选择展示站点（如 sugar-glider）并随时热切换，证书由主控统一管理。"
+          },
+          "license": "Apache-2.0",
+          "settings": {
+            "hostname": {
+              "label": {
+                "en": "Exact hostname",
+                "zh-CN": "精确域名"
+              },
+              "description": {
+                "en": "Use one owned DNS name, without a scheme, port, path or wildcard.",
+                "zh-CN": "填写一个自有域名，不含协议、端口、路径或通配符。"
+              }
+            },
+            "http_port": {
+              "label": {
+                "en": "Private HTTP port",
+                "zh-CN": "私网 HTTP 端口"
+              },
+              "description": {
+                "en": "Private origin and health endpoint; choose an unused high port.",
+                "zh-CN": "私网源站和健康检查端口；选择未占用的高位端口。"
+              }
+            },
+            "site": {
+              "label": {
+                "en": "Site theme",
+                "zh-CN": "展示站点"
+              },
+              "description": {
+                "en": "Packaged site ID declared in sites.json (available: sugar-glider).",
+                "zh-CN": "选择包内 sites.json 声明的站点 ID（当前可选：sugar-glider）。"
               }
             }
           }
@@ -1357,6 +1408,97 @@
           ]
         }
       ]
+    },
+    {
+      "release": {
+        "component": "sites",
+        "version": "v0.1.0",
+        "revision": 2
+      },
+      "kind": "application",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "sites-v0.1.0-linux-amd64.vast",
+              "role": "primary",
+              "sha256": "2cabdf3bb004581932902fda1e8484432de4652fc5d1b9e4153d269b1d85eea6",
+              "size": 4246022
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "sites-v0.1.0-linux-arm64.vast",
+              "role": "primary",
+              "sha256": "90c2f1236c0e0db730dfe4570985ec7e4be6e06692adc1c5352835cc6a37ce93",
+              "size": 4246022
+            }
+          ]
+        }
+      ],
+      "deployment": {
+        "runtime": {
+          "kind": "native",
+          "version": 3,
+          "requiredCapabilities": [
+            "native-services",
+            "shared-caddy",
+            "shared-caddy-files",
+            "native-packages",
+            "vast-packages"
+          ],
+          "nativeServices": {
+            "namespace": "sites",
+            "users": [],
+            "services": [],
+            "package": {
+              "artifact": "sites",
+              "bundle": "sites"
+            }
+          }
+        },
+        "services": [
+          {
+            "name": "web",
+            "protocol": "http",
+            "containerPort": 24480,
+            "hostPortField": "http_port",
+            "healthPath": "/healthz"
+          }
+        ],
+        "homepage": {
+          "service": "web",
+          "path": "/"
+        },
+        "settings": [
+          {
+            "key": "hostname",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "http_port",
+            "type": "integer",
+            "required": true,
+            "secret": false,
+            "default": 24481
+          },
+          {
+            "key": "site",
+            "type": "string",
+            "required": true,
+            "secret": false,
+            "default": "sugar-glider"
+          }
+        ]
+      }
     }
   ]
 }
