@@ -418,3 +418,144 @@ func TestServiceHasOneHostPortSource(t *testing.T) {
 		t.Fatal("service with two host port sources was accepted")
 	}
 }
+
+func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
+	t.Parallel()
+	rawDefault := json.RawMessage(`"sugar-glider"`)
+	base := validCatalog()
+	base.Apps[0].Config = append(base.Apps[0].Config, ConfigField{
+		Key:         "site",
+		Type:        "string",
+		Label:       LocalizedText{English: "Site", SimplifiedChinese: "站点"},
+		Description: LocalizedText{English: "Static site theme", SimplifiedChinese: "静态站点主题"},
+		Default:     &rawDefault,
+	})
+	hashWithoutOptions, err := DeploymentIdentitySHA256(base.Apps[0])
+	if err != nil {
+		t.Fatalf("DeploymentIdentitySHA256 without options: %v", err)
+	}
+
+	withOptions := base
+	withOptions.Apps = append([]AppManifest(nil), base.Apps...)
+	withOptions.Apps[0].Config = append([]ConfigField(nil), base.Apps[0].Config...)
+	withOptions.Apps[0].Config[1].Options = []ConfigOption{
+		{Value: "sugar-glider", Label: LocalizedText{English: "Sugar Glider Club", SimplifiedChinese: "蜜袋鼯俱乐部"}},
+		{Value: "botanical-press", Label: LocalizedText{English: "Botanical Press", SimplifiedChinese: "植物志馆"}},
+	}
+	if err := ValidateCatalog(withOptions); err != nil {
+		t.Fatalf("valid config options rejected: %v", err)
+	}
+	hashWithOptions, err := DeploymentIdentitySHA256(withOptions.Apps[0])
+	if err != nil {
+		t.Fatalf("DeploymentIdentitySHA256 with options: %v", err)
+	}
+	if hashWithoutOptions != hashWithOptions {
+		t.Fatalf("options changed deployment identity: %s != %s", hashWithoutOptions, hashWithOptions)
+	}
+
+	v5, err := CompileDirectoryV5(withOptions)
+	if err != nil {
+		t.Fatalf("CompileDirectoryV5 with options: %v", err)
+	}
+	v5Bytes, err := json.Marshal(v5)
+	if err != nil {
+		t.Fatalf("marshal v5: %v", err)
+	}
+	apps, err := ParseDirectoryV5(v5Bytes)
+	if err != nil {
+		t.Fatalf("ParseDirectoryV5 with options: %v", err)
+	}
+	if len(apps) != 1 || len(apps[0].Config[1].Options) != 2 || apps[0].Config[1].Options[1].Value != "botanical-press" {
+		t.Fatalf("options did not round-trip through DirectoryV5: %+v", apps[0].Config[1].Options)
+	}
+
+	// Empty options array in JSON must be rejected in both v4 and v5.
+	emptyV4 := strings.Replace(string(mustMarshalCatalog(t, base)), `"default":"sugar-glider"`, `"default":"sugar-glider","options":[]`, 1)
+	if _, err := ParseCatalog([]byte(emptyV4)); err == nil {
+		t.Fatal("ParseCatalog accepted empty options array")
+	}
+	emptyV5 := strings.Replace(string(v5Bytes), `"options":[{"value":"sugar-glider","label":{"en":"Sugar Glider Club","zh-CN":"蜜袋鼯俱乐部"}},{"value":"botanical-press","label":{"en":"Botanical Press","zh-CN":"植物志馆"}}]`, `"options":[]`, 1)
+	if _, err := ParseDirectoryV5([]byte(emptyV5)); err == nil {
+		t.Fatal("ParseDirectoryV5 accepted empty options array")
+	}
+
+	// Negative validation cases.
+	badCases := []struct {
+		name  string
+		field ConfigField
+	}{
+		{
+			name: "non-string field",
+			field: ConfigField{
+				Key: "count", Type: "integer",
+				Label: LocalizedText{English: "Count", SimplifiedChinese: "数量"},
+				Description: LocalizedText{English: "Count", SimplifiedChinese: "数量"},
+				Options: []ConfigOption{{Value: "1", Label: LocalizedText{English: "One", SimplifiedChinese: "一"}}},
+			},
+		},
+		{
+			name: "secret field",
+			field: ConfigField{
+				Key: "token", Type: "string", Secret: true,
+				Label: LocalizedText{English: "Token", SimplifiedChinese: "令牌"},
+				Description: LocalizedText{English: "Token", SimplifiedChinese: "令牌"},
+				Options: []ConfigOption{{Value: "a", Label: LocalizedText{English: "A", SimplifiedChinese: "A"}}},
+			},
+		},
+		{
+			name: "duplicate values",
+			field: ConfigField{
+				Key: "theme", Type: "string",
+				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Options: []ConfigOption{
+					{Value: "a", Label: LocalizedText{English: "A", SimplifiedChinese: "A"}},
+					{Value: "a", Label: LocalizedText{English: "B", SimplifiedChinese: "B"}},
+				},
+			},
+		},
+		{
+			name: "default not in options",
+			field: ConfigField{
+				Key: "theme", Type: "string", Default: &rawDefault,
+				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Options: []ConfigOption{{Value: "other", Label: LocalizedText{English: "Other", SimplifiedChinese: "其他"}}},
+			},
+		},
+		{
+			name: "control character in value",
+			field: ConfigField{
+				Key: "theme", Type: "string",
+				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Options: []ConfigOption{{Value: "bad\nvalue", Label: LocalizedText{English: "Bad", SimplifiedChinese: "坏"}}},
+			},
+		},
+		{
+			name: "missing localized label",
+			field: ConfigField{
+				Key: "theme", Type: "string",
+				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Options: []ConfigOption{{Value: "good", Label: LocalizedText{English: "Good", SimplifiedChinese: ""}}},
+			},
+		},
+	}
+	for _, tc := range badCases {
+		c := validCatalog()
+		c.Apps[0].Config = append(c.Apps[0].Config, tc.field)
+		if err := ValidateCatalog(c); err == nil {
+			t.Fatalf("expected %s to be rejected", tc.name)
+		}
+	}
+}
+
+func mustMarshalCatalog(t *testing.T, c Catalog) []byte {
+	t.Helper()
+	raw, err := MarshalCatalog(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

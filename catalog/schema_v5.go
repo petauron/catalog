@@ -31,9 +31,10 @@ type PackageV5 struct {
 }
 
 type ConfigPresentationV5 struct {
-	Key         string        `json:"key"`
-	Label       LocalizedText `json:"label"`
-	Description LocalizedText `json:"description"`
+	Key         string         `json:"key"`
+	Label       LocalizedText  `json:"label"`
+	Description LocalizedText  `json:"description"`
+	Options     []ConfigOption `json:"options,omitempty"`
 }
 
 type ReleaseV5 struct {
@@ -88,8 +89,12 @@ func CompileDirectoryV5(source Catalog) (DirectoryV5, error) {
 			Config: make([]ConfigPresentationV5, 0, len(app.Config)),
 		}
 		for _, field := range app.Config {
+			var options []ConfigOption
+			if len(field.Options) > 0 {
+				options = append([]ConfigOption(nil), field.Options...)
+			}
 			presentation.Config = append(presentation.Config, ConfigPresentationV5{
-				Key: field.Key, Label: field.Label, Description: field.Description,
+				Key: field.Key, Label: field.Label, Description: field.Description, Options: options,
 			})
 		}
 		canonical, err := CanonicalAppManifest(app)
@@ -132,6 +137,26 @@ func parseCatalogV5(payload []byte) (Catalog, error) {
 	}
 	if err := rejectJSONNull("catalog", raw); err != nil {
 		return Catalog{}, err
+	}
+	packages, _ := raw["packages"].([]any)
+	for pkgIndex, value := range packages {
+		pkg, ok := value.(map[string]any)
+		if !ok {
+			return Catalog{}, fmt.Errorf("catalog: package %d must be an object", pkgIndex)
+		}
+		config, _ := pkg["config"].([]any)
+		for fieldIndex, fieldValue := range config {
+			field, ok := fieldValue.(map[string]any)
+			if !ok {
+				continue
+			}
+			if optionsValue, exists := field["options"]; exists {
+				options, ok := optionsValue.([]any)
+				if !ok || len(options) == 0 {
+					return Catalog{}, fmt.Errorf("catalog: options must be a non-empty array for package %d config field %d", pkgIndex, fieldIndex)
+				}
+			}
+		}
 	}
 	releases, _ := raw["releases"].([]any)
 	for index, value := range releases {
@@ -241,7 +266,7 @@ func (release ReleaseV5) app(p PackageV5) (AppManifest, error) {
 		}
 		config = append(config, ConfigField{
 			Key: input.Key, Type: input.Type, Required: input.Required, Secret: input.Secret, Default: input.Default,
-			Label: field.Label, Description: field.Description,
+			Label: field.Label, Description: field.Description, Options: field.Options,
 		})
 	}
 	return AppManifest{

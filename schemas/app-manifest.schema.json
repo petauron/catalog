@@ -109,6 +109,20 @@
         "path": { "type": "string", "pattern": "^/(?!/)[^?#]*$" }
       }
     },
+    "configOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f\\x7f])?$"
+        },
+        "label": { "$ref": "#/$defs/localized" }
+      }
+    },
     "configField": {
       "type": "object",
       "additionalProperties": false,
@@ -126,12 +140,27 @@
             { "type": "boolean" },
             { "$ref": "#/$defs/portableInteger" }
           ]
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/configOption" }
         }
       },
       "allOf": [
         {
           "if": { "properties": { "secret": { "const": true } }, "required": ["secret"] },
           "then": { "not": { "required": ["default"] } }
+        },
+        {
+          "if": { "required": ["options"] },
+          "then": {
+            "properties": {
+              "type": { "const": "string" },
+              "secret": { "const": false }
+            }
+          }
         },
         {
           "if": { "properties": { "type": { "const": "string" } }, "required": ["type"] },

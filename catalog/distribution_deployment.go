@@ -19,8 +19,9 @@ type DistributionPresentation struct {
 }
 
 type DistributionSettingText struct {
-	Label       LocalizedText `json:"label"`
-	Description LocalizedText `json:"description"`
+	Label       LocalizedText  `json:"label"`
+	Description LocalizedText  `json:"description"`
+	Options     []ConfigOption `json:"options,omitempty"`
 }
 
 type DistributionDeployment struct {
@@ -91,7 +92,7 @@ func (i DistributionIndex) application(r DistributionRelease, view DistributionP
 		}
 		app.Config = append(app.Config, ConfigField{
 			Key: input.Key, Type: input.Type, Required: input.Required, Secret: input.Secret, Default: input.Default,
-			Label: text.Label, Description: text.Description,
+			Label: text.Label, Description: text.Description, Options: text.Options,
 		})
 	}
 	switch r.Kind {

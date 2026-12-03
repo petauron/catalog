@@ -88,7 +88,11 @@ func (b *distributionImporter) application(app AppManifest, uiBundles map[string
 		release.Deployment.Settings = append(release.Deployment.Settings, DistributionSetting{
 			Key: field.Key, Type: field.Type, Required: field.Required, Secret: field.Secret, Default: field.Default,
 		})
-		view.Settings[field.Key] = DistributionSettingText{Label: field.Label, Description: field.Description}
+		var options []ConfigOption
+		if len(field.Options) > 0 {
+			options = append([]ConfigOption(nil), field.Options...)
+		}
+		view.Settings[field.Key] = DistributionSettingText{Label: field.Label, Description: field.Description, Options: options}
 	}
 	switch {
 	case runtime.Kind == "docker" && runtime.Version == 1:
