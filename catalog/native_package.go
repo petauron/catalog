@@ -176,6 +176,13 @@ func AssembleNativePackage(app AppManifest, target platform.Target, load func(Ar
 			}
 		}
 	}
+	if len(app.Runtime.NativeServices.Services) == 0 {
+		for _, file := range files {
+			if file.Executable {
+				return nil, fmt.Errorf("catalog: content-only native package cannot contain executable %q", file.Path)
+			}
+		}
+	}
 	for _, service := range app.Runtime.NativeServices.Services {
 		if !files[service.Process.Executable].Executable {
 			return nil, fmt.Errorf("catalog: service %q must name a verified executable in the assembled bundle", service.Name)
@@ -200,6 +207,34 @@ func addNativePackageFile(files map[string]NativePackageFile, file NativePackage
 	}
 	files[file.Path] = file
 	return nil
+}
+
+// ReadNativePackage verifies one standalone native package archive (digest,
+// manifest.json, per-member digests/modes, and ELF target architecture) without
+// executing any member.
+func ReadNativePackage(artifact Artifact, load func(Artifact) ([]byte, error)) ([]NativePackageFile, error) {
+	if load == nil {
+		return nil, errors.New("catalog: archive loader is required")
+	}
+	if _, err := platform.Parse(artifact.OperatingSystem, artifact.Architecture); err != nil {
+		return nil, err
+	}
+	if artifact.Format != "tar.gz" || artifact.StripComponents != 0 {
+		return nil, errors.New("catalog: native package archive must be tar.gz with no path stripping")
+	}
+	if !validDistributionSHA256(artifact.SHA256) {
+		return nil, errors.New("catalog: native package archive requires a valid sha256 digest")
+	}
+	files, err := readNativePackageArtifact(artifact, load)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]NativePackageFile, 0, len(files))
+	for _, file := range files {
+		result = append(result, file)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Path < result[j].Path })
+	return result, nil
 }
 
 func readNativePackageArtifact(artifact Artifact, load func(Artifact) ([]byte, error)) (map[string]NativePackageFile, error) {

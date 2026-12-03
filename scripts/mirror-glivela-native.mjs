@@ -55,12 +55,20 @@ export async function verifySenlunNativeMirror(version, architecture, digest, si
 export async function verifySenlunAgentMirror(version, architecture, digest, size, fetcher = fetch) {
   return verifyMirrorURL(senlunAgentMirrorURL(version, architecture), digest, size, fetcher, "Official Senlun Agent mirror");
 }
-export async function readDaylightSplitMirror(component, version, architecture, digest, size, fetcher = fetch) {
-  if (!["daylight", "caddy"].includes(component) || !versionPattern.test(version) || !["amd64", "arm64"].includes(architecture)) {
-    throw new Error("Invalid Daylight split distribution identity");
+export async function readDaylightStaticMirror(version, digest, size, fetcher = fetch) {
+  if (!versionPattern.test(version)) {
+    throw new Error("Invalid Daylight static distribution identity");
   }
-  const url = `https://downloads.petauron.com/releases/${component}/v${version}/${component}-v${version}-linux-${architecture}.tar.gz`;
-  const bytes = await verifyMirrorURL(url, digest, size, fetcher, `Official ${component} mirror`);
+  const url = `https://downloads.petauron.com/releases/daylight/v${version}/daylight-v${version}.tar.gz`;
+  const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official daylight mirror");
+  return { url, bytes };
+}
+export async function readSitesStaticMirror(version, digest, size, fetcher = fetch) {
+  if (!versionPattern.test(version)) {
+    throw new Error("Invalid Sites static distribution identity");
+  }
+  const url = `https://downloads.petauron.com/releases/sites/v${version}/sites-v${version}.tar.gz`;
+  const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official sites mirror");
   return { url, bytes };
 }
 export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},run=execFileSync){

@@ -34,7 +34,7 @@
         "storage": { "type": "array", "items": { "$ref": "#/$defs/storage" } },
         "nativeServices": { "allOf": [
           { "$ref": "#/$defs/nativeServices" },
-          { "not": { "required": ["package"] }, "properties": { "services": { "items": { "properties": { "process": { "$ref": "#/$defs/systemd" } } } } } }
+          { "not": { "required": ["package"] }, "properties": { "services": { "minItems": 1, "items": { "properties": { "process": { "$ref": "#/$defs/systemd" } } } } } }
         ] }
       }
     }
@@ -51,7 +51,23 @@
           { "$ref": "#/$defs/nativeServices" },
           { "required": ["package"], "properties": { "services": { "items": { "properties": { "process": { "$ref": "#/$defs/packagedProcess" } } } } } }
         ] }
-      }
+      },
+      "anyOf": [
+        { "properties": { "nativeServices": { "properties": { "services": { "minItems": 1 } } } } },
+        {
+          "properties": {
+            "requiredCapabilities": { "allOf": [{ "contains": { "const": "shared-caddy" } }, { "contains": { "const": "shared-caddy-files" } }] },
+            "storage": { "maxItems": 0 },
+            "nativeServices": {
+              "properties": {
+                "users": { "maxItems": 0 },
+                "services": { "maxItems": 0 },
+                "package": { "properties": { "dependencies": { "maxItems": 0 } } }
+              }
+            }
+          }
+        }
+      ]
     }
   }],
   "$defs": {
@@ -121,7 +137,7 @@
 		"namespace": { "$ref": "#/$defs/name" },
         "package": { "$ref": "#/$defs/nativePackage" },
         "users": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } },
-        "services": { "type": "array", "minItems": 1, "maxItems": 16, "items": {
+        "services": { "type": "array", "maxItems": 16, "items": {
           "type": "object", "additionalProperties": false, "required": ["name", "start", "process"],
           "properties": {
             "name": { "$ref": "#/$defs/name" },

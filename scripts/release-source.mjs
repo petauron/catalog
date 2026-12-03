@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import semver from "semver";
-import { nativeMirrorURL, readDaylightSplitMirror, senlunAgentMirrorURL, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunAgentMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
+import { nativeMirrorURL, readDaylightStaticMirror, readSitesStaticMirror, senlunAgentMirrorURL, senlunNativeMirrorURL, splitGlivelaMirrorURL, verifyNativeMirror, verifySenlunAgentMirror, verifySenlunNativeMirror, verifySplitGlivelaMirror } from "./mirror-glivela-native.mjs";
 
 export const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 export const execute = (command, args, { maxBuffer = 8 * 1024 * 1024, timeout = 180000 } = {}) =>
@@ -37,7 +37,11 @@ export function validateRequest(request, registry) {
   const artifactApps = artifactAppIds(rule);
   if (request.tag.includes("-") && rule.allowPrerelease !== true) throw new Error("Prerelease is not permitted by source policy");
   if (rule.archivePrefix === "daylight") {
-    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "caddy" || artifactApps.join(",") !== "daylight") throw new Error("Invalid Daylight source policy");
+    if (request.application !== "daylight" || rule.repository !== "petauron/daylight" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "site" || artifactApps.join(",") !== "daylight") throw new Error("Invalid Daylight source policy");
+    return rule;
+  }
+  if (rule.archivePrefix === "sites") {
+    if (request.application !== "sites" || rule.repository !== "petauron/sites" || rule.workflow !== ".github/workflows/release.yml" || rule.publishJob !== "publish" || rule.imageApp || rule.recovery || rule.nativeMirror || rule.artifactApp || rule.agentVersionFile || rule.artifactName !== "sites" || artifactApps.join(",") !== "sites") throw new Error("Invalid Sites source policy");
     return rule;
   }
   if (!/^ghcr\.io\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(rule.image) || !appIdPattern.test(rule.imageApp ?? "") || !rule.imageName || !rule.artifactName || artifactApps.length === 0 || artifactApps.some(id => !appIdPattern.test(id))) throw new Error("Application has invalid recipe mapping policy");
@@ -212,7 +216,7 @@ function daylightSourceTree(api, sha) {
 function verifyDaylightArchive(location, siteTree, run) {
   const entries = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n");
   const names = Object.keys(siteTree);
-  const base = ["LICENSE", "README.md", "daylight", "examples/site.json", "manifest.json"];
+  const base = ["LICENSE", "README.md", "manifest.json"];
   if (!isDeepStrictEqual([...entries].sort(), [...base, ...names].sort())) throw new Error("Unexpected Daylight archive members");
 
   // tar writes one concatenated stream in archive order. Split at the checked
@@ -233,48 +237,23 @@ function verifyDaylightArchive(location, siteTree, run) {
   }
 }
 
-function applyDaylightSplitPackage(app, verified) {
+function applyDaylightStaticPackage(app, verified) {
   const runtime = app.runtime;
-  const services = runtime?.nativeServices?.services;
-  const process = services?.[0]?.process;
   if (runtime?.kind !== "native" || runtime.version !== 3 ||
-      services?.length !== 1 || services[0].name !== "web" || services[0].start !== "manual" ||
-      process?.executable !== "daylight" || process.bundle !== "caddy" ||
       !runtime.requiredCapabilities?.includes("shared-caddy")) {
     throw new Error("Reviewed Daylight runtime identity changed");
   }
   for (const capability of [daylightFilesCapability, "native-packages"]) {
     if (!runtime.requiredCapabilities.includes(capability)) runtime.requiredCapabilities.push(capability);
   }
-  runtime.nativeServices.package = {
-    artifact: "daylight", bundle: "caddy", dependencies: [{
-      artifact: "caddy", version: verified.caddyVersion, files: [
-        { source: "caddy", path: "caddy", executable: true },
-        { source: "LICENSE", path: "LICENSE.caddy" },
-        { source: "README.md", path: "CADDY-README.md" },
-      ],
-    }],
+  delete runtime.storage;
+  runtime.nativeServices = {
+    namespace: "daylight",
+    users: [],
+    services: [],
+    package: { artifact: "daylight", bundle: "site" },
   };
   app.artifacts = verified.artifacts;
-}
-
-function verifyCaddyArchive(location, version, architecture, lock, work, run) {
-  const name = `caddy_${version}_linux_${architecture}.tar.gz`;
-  const upstreamURL = `https://github.com/caddyserver/caddy/releases/download/v${version}/${name}`;
-  if (lock?.url !== upstreamURL || !sha256Pattern.test(lock.sha256 ?? "")) throw new Error("Invalid locked Caddy source");
-  const limit = 64 * 1024 * 1024;
-  const upstream = run("curl", ["--fail", "--silent", "--show-error", "--location",
-    "--proto", "=https", "--proto-redir", "=https", "--max-time", "60",
-    "--max-filesize", String(limit), upstreamURL], { maxBuffer: limit });
-  if (sha256(upstream) !== lock.sha256) throw new Error("Upstream Caddy archive does not match its source lock");
-  const upstreamPath = path.join(work, name);
-  writeFileSync(upstreamPath, upstream, { mode: 0o600, flag: "wx" });
-  const actual = run("tar", ["-tzf", location], { maxBuffer: 65536, timeout: 30000 }).toString().trim().split("\n").sort();
-  if (!isDeepStrictEqual(actual, ["LICENSE", "README.md", "caddy", "manifest.json"])) throw new Error("Unexpected Caddy archive members");
-  for (const member of ["caddy", "LICENSE", "README.md"]) {
-    const readMember = archive => run("tar", ["-xOzf", archive, member], { maxBuffer: limit, timeout: 30000 });
-    if (!readMember(location).equals(readMember(upstreamPath))) throw new Error(`Caddy member differs from pinned upstream: ${member}`);
-  }
 }
 
 async function verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror = true }) {
@@ -296,10 +275,9 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   if (gates.length !== 1 || gates[0].status !== "completed" || gates[0].conclusion !== "success") throw new Error("Daylight release pull request did not pass its required CI gate");
 
   const manifest = JSON.parse(readSourceFile(api, ".release-please-manifest.json", request.sha));
-  const caddy = JSON.parse(readSourceFile(api, "release/caddy.json", request.sha));
   if (manifest["."] !== version || readSourceFile(api, "version.txt", request.sha).trim() !== version) throw new Error("Daylight release version differs from checked source");
   const architectures = ["amd64", "arm64"];
-  const names = architectures.map(arch => `daylight-${request.tag}-linux-${arch}.tar.gz`);
+  const siteArchive = `daylight-${request.tag}.tar.gz`;
   const asset = (name, limit) => {
     const item = release.assets.find(entry => entry.name === name);
     const expectedURL = `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`;
@@ -314,48 +292,228 @@ async function verifyDaylightRelease(request, rule, work, { release, run, api, p
   const metadata = name => readAsset(asset(name, 65536), 65536);
   const inventory = JSON.parse(metadata("release.json"));
   const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
-  if (!Object.hasOwn(inventory, "dependencies")) throw new Error("Daylight release requires split package dependencies");
-  const dependency = inventory.dependencies?.caddy;
-  if (!versionPattern.test(caddy.version ?? "") ||
-      Object.keys(inventory.dependencies ?? {}).join(",") !== "caddy" || dependency?.version !== caddy.version) {
-    throw new Error("Daylight release Caddy dependency differs from checked source");
-  }
-  const caddyNames = architectures.map(arch => `caddy-v${caddy.version}-linux-${arch}.tar.gz`);
-  const archiveNames = [...names, ...caddyNames];
-  if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [...archiveNames, "SHA256SUMS", "release.json"].sort())) {
+  if (!isDeepStrictEqual(release.assets.map(asset => asset.name).sort(), [siteArchive, "SHA256SUMS", "release.json"].sort())) {
     throw new Error("Unexpected Daylight release inventory");
   }
-  if (inventory.version !== version || inventory.caddy !== caddy.version ||
-      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}).sort(), names) ||
-      !isDeepStrictEqual(Object.keys(dependency?.archives ?? {}).sort(), caddyNames) || sums.size !== archiveNames.length) {
+  if (!isDeepStrictEqual(Object.keys(inventory).sort(), ["archives", "version"]) ||
+      inventory.version !== version ||
+      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) || sums.size !== 1) {
     throw new Error("Daylight release metadata differs from checked source or archive inventory");
   }
   const siteTree = daylightSourceTree(api, request.sha);
 
   mkdirSync(work, { mode: 0o700 });
-  const artifacts = [];
-  const stagedFiles = [];
-  for (const [index, architecture] of architectures.entries()) {
-    const stage = async (name, expected, component, componentVersion) => {
-      const item = asset(name, 64 * 1024 * 1024);
-      const digest = sums.get(name);
-      if (!digest || digest !== expected || `sha256:${digest}` !== item.digest) throw new Error("Daylight release archive checksum mismatch");
-      const { url, bytes } = verifyMirror
-        ? await readDaylightSplitMirror(component, componentVersion, architecture, digest, item.size)
-        : { url: item.browser_download_url, bytes: readAsset(item, 64 * 1024 * 1024) };
-      const location = path.join(work, name);
-      writeFileSync(location, bytes, { mode: 0o600, flag: "wx" });
-      artifacts.push({ name: component, operatingSystem: "linux", architecture, url, sha256: digest, format: "tar.gz" });
-      stagedFiles.push({ name, architecture, component, componentVersion, sha256: digest, size: item.size, location });
-      return location;
-    };
-    const location = await stage(names[index], inventory.archives[names[index]], "daylight", version);
-    verifyDaylightArchive(location, siteTree, runCommand);
-    const name = caddyNames[index];
-    const caddyPath = await stage(name, dependency.archives[name], "caddy", caddy.version);
-    verifyCaddyArchive(caddyPath, caddy.version, architecture, caddy.archives?.[architecture], work, runCommand);
+  const siteItem = asset(siteArchive, 64 * 1024 * 1024);
+  const siteDigest = sums.get(siteArchive);
+  if (!siteDigest || siteDigest !== inventory.archives[siteArchive] || `sha256:${siteDigest}` !== siteItem.digest) {
+    throw new Error("Daylight release archive checksum mismatch");
   }
-  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree), caddyVersion: caddy.version };
+  const { url: siteURL, bytes: siteBytes } = verifyMirror
+    ? await readDaylightStaticMirror(version, siteDigest, siteItem.size)
+    : { url: siteItem.browser_download_url, bytes: readAsset(siteItem, 64 * 1024 * 1024) };
+  const siteLocation = path.join(work, siteArchive);
+  writeFileSync(siteLocation, siteBytes, { mode: 0o600, flag: "wx" });
+  verifyDaylightArchive(siteLocation, siteTree, runCommand);
+
+  const artifacts = architectures.map(architecture => ({
+    name: "daylight", operatingSystem: "linux", architecture, url: siteURL, sha256: siteDigest, format: "tar.gz",
+  }));
+  const stagedFiles = architectures.map(architecture => ({
+    name: siteArchive, architecture, component: "daylight", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation,
+  }));
+  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(siteTree) };
+}
+
+const sitesIdPattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const sitesFilePattern = /^sites\/([a-z0-9][a-z0-9-]{0,31})\/(?:[a-z0-9][a-z0-9._-]*\/)*[a-z0-9][a-z0-9._-]*\.(?:html|css|js|jpg|jpeg|png|webp|svg|woff2|ico)$/;
+
+function parseSitesManifest(raw) {
+  const data = JSON.parse(raw);
+  if (
+    !data || typeof data !== "object" || Array.isArray(data) ||
+    !isDeepStrictEqual(Object.keys(data).sort(), ["defaultSite", "schemaVersion", "sites"]) ||
+    data.schemaVersion !== 1 || !Array.isArray(data.sites) || data.sites.length < 1 || data.sites.length > 32
+  ) {
+    throw new Error("Invalid sites.json structure");
+  }
+  const ids = [];
+  const seen = new Set();
+  for (const entry of data.sites) {
+    if (
+      !entry || typeof entry !== "object" || Array.isArray(entry) ||
+      !isDeepStrictEqual(Object.keys(entry).sort(), ["description", "entry", "id", "name"]) ||
+      typeof entry.id !== "string" || !sitesIdPattern.test(entry.id) || seen.has(entry.id) || entry.entry !== "index.html"
+    ) {
+      throw new Error("Invalid site entry in sites.json");
+    }
+    for (const field of ["name", "description"]) {
+      const localized = entry[field];
+      if (
+        !localized || typeof localized !== "object" || Array.isArray(localized) ||
+        !isDeepStrictEqual(Object.keys(localized).sort(), ["en", "zh-CN"]) ||
+        typeof localized.en !== "string" || !localized.en.trim() ||
+        typeof localized["zh-CN"] !== "string" || !localized["zh-CN"].trim()
+      ) {
+        throw new Error("Invalid localized metadata in sites.json");
+      }
+    }
+    seen.add(entry.id);
+    ids.push(entry.id);
+  }
+  if (typeof data.defaultSite !== "string" || !seen.has(data.defaultSite)) {
+    throw new Error("sites.json defaultSite is not declared");
+  }
+  return { defaultSite: data.defaultSite, ids };
+}
+
+function sitesSourceTree(api, sha) {
+  const rawManifest = readSourceFile(api, "sites.json", sha);
+  const { defaultSite, ids } = parseSitesManifest(rawManifest);
+  const declared = new Set(ids);
+
+  const root = api(`git/commits/${sha}`).tree?.sha;
+  if (!commitPattern.test(root ?? "")) throw new Error("Sites source tree is unavailable");
+  const result = api(`git/trees/${root}?recursive=1`);
+  if (result.truncated !== false || !Array.isArray(result.tree)) throw new Error("Sites source tree is incomplete");
+
+  const manifestEntry = result.tree.find(entry => entry.path === "sites.json");
+  if (!manifestEntry || manifestEntry.type !== "blob" || manifestEntry.mode !== "100644" || !commitPattern.test(manifestEntry.sha ?? "") || !Number.isSafeInteger(manifestEntry.size) || manifestEntry.size < 1 || manifestEntry.size > 65536) {
+    throw new Error("Sites source is missing valid sites.json");
+  }
+  for (const entry of result.tree) {
+    if (entry.path.startsWith("sites/") && !entry.path.slice(6).includes("/")) {
+      const id = entry.path.slice(6);
+      if (entry.type !== "tree" || !declared.has(id)) throw new Error("Sites source contains an undeclared site directory");
+    }
+  }
+  const entries = result.tree.filter(entry => entry.path.startsWith("sites/") && entry.type !== "tree");
+  if (entries.length < ids.length || entries.length > 2048) throw new Error("Sites source file count is out of bounds");
+  let totalBytes = manifestEntry.size;
+  const source = { "sites.json": { sha: manifestEntry.sha, size: manifestEntry.size } };
+  for (const entry of entries) {
+    const match = sitesFilePattern.exec(entry.path);
+    if (
+      !match || !declared.has(match[1]) || entry.type !== "blob" || entry.mode !== "100644" ||
+      !commitPattern.test(entry.sha ?? "") || !Number.isSafeInteger(entry.size) || entry.size < 1 ||
+      entry.size > 128 * 1024 * 1024
+    ) {
+      throw new Error("Sites source contains unreviewed website files");
+    }
+    totalBytes += entry.size;
+    if (totalBytes > 128 * 1024 * 1024) throw new Error("Sites source exceeds the native member budget");
+    source[entry.path] = { sha: entry.sha, size: entry.size };
+  }
+  if (Object.keys(source).length !== entries.length + 1 || ids.some(id => !Object.hasOwn(source, `sites/${id}/index.html`))) {
+    throw new Error("Sites source is missing required site entrypoints");
+  }
+  return { defaultSite, ids, source };
+}
+
+function verifySitesArchive(location, source, run) {
+  const entries = run("tar", ["-tzf", location], { maxBuffer: 512 * 1024, timeout: 30000 }).toString().trim().split("\n");
+  const names = Object.keys(source);
+  const base = ["LICENSE", "README.md", "manifest.json"];
+  if (!isDeepStrictEqual([...entries].sort(), [...base, ...names].sort())) throw new Error("Unexpected Sites archive members");
+
+  const checkedEntries = entries.filter(name => Object.hasOwn(source, name));
+  const total = checkedEntries.reduce((size, name) => size + source[name].size, 0);
+  if (total > 128 * 1024 * 1024) throw new Error("Sites archive exceeds the native member budget");
+  const bytes = run("tar", ["-xOzf", location, ...checkedEntries], { maxBuffer: total, timeout: 30000 });
+  if (bytes.length !== total) throw new Error("Sites archive size differs from checked source");
+  let offset = 0;
+  for (const name of checkedEntries) {
+    const { sha, size } = source[name];
+    const content = bytes.subarray(offset, offset + size);
+    const blob = createHash("sha1").update(`blob ${size}\0`).update(content).digest("hex");
+    if (blob !== sha) throw new Error(`Sites archive file differs from checked source: ${name}`);
+    if (name.endsWith(".html")) new TextDecoder("utf-8", { fatal: true }).decode(content);
+    offset += size;
+  }
+}
+
+function applySitesStaticPackage(app, verified) {
+  const runtime = app.runtime;
+  if (runtime?.kind !== "native" || runtime.version !== 3 ||
+      !runtime.requiredCapabilities?.includes("shared-caddy")) {
+    throw new Error("Reviewed Sites runtime identity changed");
+  }
+  for (const capability of [daylightFilesCapability, "native-packages"]) {
+    if (!runtime.requiredCapabilities.includes(capability)) runtime.requiredCapabilities.push(capability);
+  }
+  delete runtime.storage;
+  runtime.nativeServices = {
+    namespace: "sites",
+    users: [],
+    services: [],
+    package: { artifact: "sites", bundle: "sites" },
+  };
+  app.artifacts = verified.artifacts;
+}
+
+async function verifySitesRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror = true }) {
+  const version = request.tag.slice(1);
+  if (run.head_branch !== rule.branch || release.target_commitish !== request.sha || release.author?.login !== "github-actions[bot]") throw new Error("Sites release is not from its checked main workflow");
+
+  const merged = pages(`commits/${request.sha}/pulls?per_page=100`).flat().filter(pr =>
+    pr.merged_at && pr.merge_commit_sha === request.sha && pr.base?.ref === rule.branch &&
+    pr.base?.repo?.full_name === rule.repository && pr.head?.repo?.full_name === rule.repository);
+  const head = merged[0]?.head?.sha;
+  if (merged.length !== 1 || !commitPattern.test(head ?? "")) throw new Error("Sites release must identify exactly one merged pull request");
+  const ciPath = ".github/workflows/ci.yml";
+  const ciRuns = pages(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=100`).flatMap(page => page.workflow_runs ?? []);
+  const ci = ciRuns.sort((a, b) => b.run_number - a.run_number)[0];
+  if (!ci || ci.head_sha !== head || ci.path !== ciPath || ci.event !== "pull_request" || ci.repository?.full_name !== rule.repository || ci.head_repository?.full_name !== rule.repository || !/^[1-9][0-9]*$/.test(String(ci.id)) || ci.status !== "completed" || ci.conclusion !== "success") throw new Error("Sites release pull request has no successful exact-head CI");
+  const gates = pages(`actions/runs/${ci.id}/jobs?filter=latest&per_page=100`).flatMap(page => page.jobs ?? []).filter(job => job.name === "verify");
+  if (gates.length !== 1 || gates[0].status !== "completed" || gates[0].conclusion !== "success") throw new Error("Sites release pull request did not pass its required CI gate");
+
+  const manifest = JSON.parse(readSourceFile(api, ".release-please-manifest.json", request.sha));
+  if (manifest["."] !== version || readSourceFile(api, "version.txt", request.sha).trim() !== version) throw new Error("Sites release version differs from checked source");
+  const architectures = ["amd64", "arm64"];
+  const siteArchive = `sites-${request.tag}.tar.gz`;
+  const asset = (name, limit) => {
+    const item = release.assets.find(entry => entry.name === name);
+    const expectedURL = `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`;
+    if (!item || item.state !== "uploaded" || item.browser_download_url !== expectedURL || !Number.isSafeInteger(item.id) || item.id < 1 || !Number.isSafeInteger(item.size) || item.size < 1 || item.size > limit || !/^sha256:[a-f0-9]{64}$/.test(item.digest ?? "")) throw new Error("Invalid Sites release asset");
+    return item;
+  };
+  const readAsset = (item, limit) => {
+    const bytes = runCommand("gh", ["api", "--header", "Accept: application/octet-stream", `repos/${rule.repository}/releases/assets/${item.id}`], { maxBuffer: limit });
+    if (bytes.length !== item.size || `sha256:${sha256(bytes)}` !== item.digest) throw new Error("Sites authenticated release asset digest mismatch");
+    return bytes;
+  };
+  const metadata = name => readAsset(asset(name, 65536), 65536);
+  const inventory = JSON.parse(metadata("release.json"));
+  const sums = parseChecksums(metadata("SHA256SUMS").toString("utf8"));
+  if (!isDeepStrictEqual(release.assets.map(item => item.name).sort(), [siteArchive, "SHA256SUMS", "release.json"].sort())) {
+    throw new Error("Unexpected Sites release inventory");
+  }
+  if (!isDeepStrictEqual(Object.keys(inventory).sort(), ["archives", "version"]) ||
+      inventory.version !== version ||
+      !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) || sums.size !== 1) {
+    throw new Error("Sites release metadata differs from checked source or archive inventory");
+  }
+  const { defaultSite, ids, source } = sitesSourceTree(api, request.sha);
+
+  mkdirSync(work, { mode: 0o700 });
+  const siteItem = asset(siteArchive, 128 * 1024 * 1024);
+  const siteDigest = sums.get(siteArchive);
+  if (!siteDigest || siteDigest !== inventory.archives[siteArchive] || `sha256:${siteDigest}` !== siteItem.digest) {
+    throw new Error("Sites release archive checksum mismatch");
+  }
+  const { url: siteURL, bytes: siteBytes } = verifyMirror
+    ? await readSitesStaticMirror(version, siteDigest, siteItem.size)
+    : { url: siteItem.browser_download_url, bytes: readAsset(siteItem, 128 * 1024 * 1024) };
+  const siteLocation = path.join(work, siteArchive);
+  writeFileSync(siteLocation, siteBytes, { mode: 0o600, flag: "wx" });
+  verifySitesArchive(siteLocation, source, runCommand);
+
+  const artifacts = architectures.map(architecture => ({
+    name: "sites", operatingSystem: "linux", architecture, url: siteURL, sha256: siteDigest, format: "tar.gz",
+  }));
+  const stagedFiles = architectures.map(architecture => ({
+    name: siteArchive, architecture, component: "sites", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation,
+  }));
+  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(source), sites: ids, defaultSite };
 }
 
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {
@@ -500,6 +658,9 @@ export async function verifyRelease(request, registry, work, runCommand = execut
   if (rule.archivePrefix === "daylight") {
     return verifyDaylightRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror: options.verifyMirror });
   }
+  if (rule.archivePrefix === "sites") {
+    return verifySitesRelease(request, rule, work, { release, run, api, pages, runCommand, verifyMirror: options.verifyMirror });
+  }
   if (rule.archivePrefix === "glivela" && rule.nativeMirror === true) {
     return verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror: options.verifyMirror, verifyMirrorFn: options.verifyMirrorFn });
   }
@@ -643,8 +804,9 @@ export function applyRelease(catalog, verified, rule) {
       if (!image) throw new Error("Reviewed image mapping is missing");
       image.reference = verified.image;
     } else if (rule.archivePrefix === "daylight") {
-      if (!verified.caddyVersion) throw new Error("Daylight release requires a verified Caddy dependency");
-      applyDaylightSplitPackage(app, verified);
+      applyDaylightStaticPackage(app, verified);
+    } else if (rule.archivePrefix === "sites") {
+      applySitesStaticPackage(app, verified);
     } else if (rule.archivePrefix === "glivela" && verified.dependencyVersions) {
       applyGlivelaSplitPackage(app, verified);
     } else if (isIndependentAgent && verified.independentAgent) {

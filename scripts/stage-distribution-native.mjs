@@ -7,7 +7,8 @@ import { execute, sha256, verifyAgentRelease, verifyRelease } from "./release-so
 import { uploadDistributionBlob, verifyPublicDistributionBlob } from "./upload-distribution-r2.mjs";
 
 const products = {
-  daylight: { component: "daylight", dependencies: ["caddy"] },
+  daylight: { component: "daylight", dependencies: [] },
+  sites: { component: "sites", dependencies: [] },
   glivela: { component: "glivela-agent", dependencies: ["xray", "iperf3"] },
   senlun: { component: "senlun-agent", dependencies: [] },
 };

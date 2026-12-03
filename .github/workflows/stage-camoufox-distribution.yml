@@ -28,8 +28,7 @@ jobs:
   stage:
     if: >-
       github.repository == 'petauron/catalog' &&
-      github.ref == 'refs/heads/main' &&
-      vars.CATALOG_PRODUCTION_ENABLED == 'true'
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: catalog-signing
@@ -43,6 +42,12 @@ jobs:
       REVIEWED_WINDOWS_BUILD_SHA256: ${{ inputs.windows_build_sha256 }}
       REVIEWED_WINDOWS_BUILD_SIZE: ${{ inputs.windows_build_size }}
     steps:
+      - name: Require production staging to be enabled
+        run: |
+          if [[ "$CATALOG_PRODUCTION_ENABLED" != true ]]; then
+            echo "::error::Production staging is disabled in catalog-signing"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
