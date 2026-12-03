@@ -867,6 +867,20 @@ test("multi-site Sites release verifies sites.json and tree and produces a zero-
   assert.equal(verified.version, "0.1.0");
   assert.equal(verified.defaultSite, "sugar-glider");
   assert.deepEqual(verified.sites, ["sugar-glider", "studio"]);
+  assert.deepEqual(verified.siteEntries, [
+    {
+      id: "sugar-glider",
+      name: { en: "Sugar Glider Club", "zh-CN": "蜜袋鼯俱乐部" },
+      description: { en: "Bilingual guide.", "zh-CN": "双语科普站。" },
+      entry: "index.html",
+    },
+    {
+      id: "studio",
+      name: { en: "Studio", "zh-CN": "工作室" },
+      description: { en: "Studio landing page.", "zh-CN": "工作室主页。" },
+      entry: "index.html",
+    },
+  ]);
   assert.equal(verified.artifacts.length, 2);
 
   await assert.rejects(
@@ -885,6 +899,15 @@ test("multi-site Sites release verifies sites.json and tree and produces a zero-
         requiredCapabilities: ["native-services", "shared-caddy", "shared-caddy-files", "native-packages"],
         nativeServices: { namespace: "sites", users: [], services: [], package: { artifact: "sites", bundle: "sites" } },
       },
+      config: [{
+        key: "site",
+        type: "string",
+        required: false,
+        secret: false,
+        default: "sugar-glider",
+        label: { en: "Site", "zh-CN": "站点" },
+        description: { en: "Site theme", "zh-CN": "站点主题" },
+      }],
       artifacts: [],
     }],
   };
@@ -897,6 +920,11 @@ test("multi-site Sites release verifies sites.json and tree and produces a zero-
     services: [],
     package: { artifact: "sites", bundle: "sites" },
   });
+  assert.equal(app.config[0].default, "sugar-glider");
+  assert.deepEqual(app.config[0].options, [
+    { value: "sugar-glider", label: { en: "Sugar Glider Club", "zh-CN": "蜜袋鼯俱乐部" } },
+    { value: "studio", label: { en: "Studio", "zh-CN": "工作室" } },
+  ]);
   assert.deepEqual(app.artifacts, verified.artifacts);
   assert.deepEqual(applyRelease(applied, verified, sitesRule), applied);
 });

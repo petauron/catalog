@@ -337,6 +337,7 @@ function parseSitesManifest(raw) {
     throw new Error("Invalid sites.json structure");
   }
   const ids = [];
+  const siteEntries = [];
   const seen = new Set();
   for (const entry of data.sites) {
     if (
@@ -359,16 +360,22 @@ function parseSitesManifest(raw) {
     }
     seen.add(entry.id);
     ids.push(entry.id);
+    siteEntries.push({
+      id: entry.id,
+      name: { en: entry.name.en, "zh-CN": entry.name["zh-CN"] },
+      description: { en: entry.description.en, "zh-CN": entry.description["zh-CN"] },
+      entry: entry.entry,
+    });
   }
   if (typeof data.defaultSite !== "string" || !seen.has(data.defaultSite)) {
     throw new Error("sites.json defaultSite is not declared");
   }
-  return { defaultSite: data.defaultSite, ids };
+  return { defaultSite: data.defaultSite, ids, siteEntries };
 }
 
 function sitesSourceTree(api, sha) {
   const rawManifest = readSourceFile(api, "sites.json", sha);
-  const { defaultSite, ids } = parseSitesManifest(rawManifest);
+  const { defaultSite, ids, siteEntries } = parseSitesManifest(rawManifest);
   const declared = new Set(ids);
 
   const root = api(`git/commits/${sha}`).tree?.sha;
@@ -406,7 +413,7 @@ function sitesSourceTree(api, sha) {
   if (Object.keys(source).length !== entries.length + 1 || ids.some(id => !Object.hasOwn(source, `sites/${id}/index.html`))) {
     throw new Error("Sites source is missing required site entrypoints");
   }
-  return { defaultSite, ids, source };
+  return { defaultSite, ids, siteEntries, source };
 }
 
 function verifySitesArchive(location, source, run) {
@@ -447,6 +454,17 @@ function applySitesStaticPackage(app, verified) {
     services: [],
     package: { artifact: "sites", bundle: "sites" },
   };
+  if (Array.isArray(verified.siteEntries) && verified.siteEntries.length > 0) {
+    const siteField = app.config?.find(field => field.key === "site");
+    if (!siteField || siteField.type !== "string" || siteField.secret) {
+      throw new Error("Reviewed Sites recipe is missing a non-secret string site field");
+    }
+    siteField.default = verified.defaultSite;
+    siteField.options = verified.siteEntries.map(entry => ({
+      value: entry.id,
+      label: { en: entry.name.en, "zh-CN": entry.name["zh-CN"] },
+    }));
+  }
   app.artifacts = verified.artifacts;
 }
 
@@ -492,7 +510,7 @@ async function verifySitesRelease(request, rule, work, { release, run, api, page
       !isDeepStrictEqual(Object.keys(inventory.archives ?? {}), [siteArchive]) || sums.size !== 1) {
     throw new Error("Sites release metadata differs from checked source or archive inventory");
   }
-  const { defaultSite, ids, source } = sitesSourceTree(api, request.sha);
+  const { defaultSite, ids, siteEntries, source } = sitesSourceTree(api, request.sha);
 
   mkdirSync(work, { mode: 0o700 });
   const siteItem = asset(siteArchive, 128 * 1024 * 1024);
@@ -513,7 +531,7 @@ async function verifySitesRelease(request, rule, work, { release, run, api, page
   const stagedFiles = architectures.map(architecture => ({
     name: siteArchive, architecture, component: "sites", componentVersion: version, sha256: siteDigest, size: siteItem.size, location: siteLocation,
   }));
-  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(source), sites: ids, defaultSite };
+  return { request, version, artifacts, stagedFiles, siteFiles: Object.keys(source), sites: ids, siteEntries, defaultSite };
 }
 
 async function verifyGlivelaRelease(request, rule, work, { release, run, api, pages, sourceRef, runCommand, download, verifyMirror = true, verifyMirrorFn = verifyNativeMirror }) {

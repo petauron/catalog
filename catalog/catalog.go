@@ -42,6 +42,13 @@ type LocalizedText struct {
 	SimplifiedChinese string `json:"zh-CN"`
 }
 
+// ConfigOption declares a selectable value and localized display label for
+// a non-secret string configuration field.
+type ConfigOption struct {
+	Value string        `json:"value"`
+	Label LocalizedText `json:"label"`
+}
+
 // ConfigField is an installation-time input. Secret fields are write-only and
 // may never define a default value.
 type ConfigField struct {
@@ -52,6 +59,7 @@ type ConfigField struct {
 	Required    bool             `json:"required"`
 	Secret      bool             `json:"secret"`
 	Default     *json.RawMessage `json:"default,omitempty"`
+	Options     []ConfigOption   `json:"options,omitempty"`
 }
 
 type Image struct {
@@ -239,6 +247,9 @@ func validateAppMetadata(app AppManifest) error {
 		if err := validateConfigDefault(field, app.ID); err != nil {
 			return err
 		}
+		if err := validateConfigOptions(field, app.ID); err != nil {
+			return err
+		}
 		if err := validateLocalized("field label", app.ID, field.Label); err != nil {
 			return err
 		}
@@ -333,6 +344,46 @@ func configDefaultTypeError(field ConfigField, appID string) error {
 	return fmt.Errorf("catalog: default for field %q in %q must match type %q", field.Key, appID, field.Type)
 }
 
+func validateConfigOptions(field ConfigField, appID string) error {
+	if len(field.Options) == 0 {
+		return nil
+	}
+	if field.Type != "string" || field.Secret {
+		return fmt.Errorf("catalog: options are only supported on non-secret string field %q in %q", field.Key, appID)
+	}
+	if len(field.Options) > 64 {
+		return fmt.Errorf("catalog: field %q in %q exceeds maximum option count", field.Key, appID)
+	}
+	seen := make(map[string]struct{}, len(field.Options))
+	for _, option := range field.Options {
+		if option.Value == "" || len(option.Value) > 128 || strings.TrimSpace(option.Value) != option.Value {
+			return fmt.Errorf("catalog: invalid option value %q for field %q in %q", option.Value, field.Key, appID)
+		}
+		for _, r := range option.Value {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("catalog: invalid option value %q for field %q in %q", option.Value, field.Key, appID)
+			}
+		}
+		if _, exists := seen[option.Value]; exists {
+			return fmt.Errorf("catalog: duplicate option value %q for field %q in %q", option.Value, field.Key, appID)
+		}
+		if err := validateLocalized("field option label", appID, option.Label); err != nil {
+			return err
+		}
+		seen[option.Value] = struct{}{}
+	}
+	if field.Default != nil {
+		var defaultValue string
+		if err := json.Unmarshal(*field.Default, &defaultValue); err != nil {
+			return configDefaultTypeError(field, appID)
+		}
+		if _, exists := seen[defaultValue]; !exists {
+			return fmt.Errorf("catalog: default %q for field %q in %q must match one of its declared options", defaultValue, field.Key, appID)
+		}
+	}
+	return nil
+}
+
 // NormalizePortableInteger accepts any JSON number whose mathematical value is
 // an integer in JavaScript's exactly representable safe range and returns its
 // canonical base-10 JSON representation. Catalog consumers use this at both
@@ -388,6 +439,11 @@ func canonicalAppMetadata(app AppManifest) (AppManifest, error) {
 	canonical.Config = append([]ConfigField(nil), app.Config...)
 	for index := range canonical.Config {
 		field := &canonical.Config[index]
+		if len(field.Options) > 0 {
+			field.Options = append([]ConfigOption(nil), field.Options...)
+		} else {
+			field.Options = nil
+		}
 		if field.Default == nil {
 			continue
 		}
@@ -506,6 +562,12 @@ func validateAppJSONShape(app map[string]any, appIndex int) error {
 		for _, property := range []string{"required", "secret"} {
 			if _, exists := field[property]; !exists {
 				return fmt.Errorf("catalog: %s is required for config field %d in app %d", property, fieldIndex, appIndex)
+			}
+		}
+		if optionsValue, exists := field["options"]; exists {
+			options, ok := optionsValue.([]any)
+			if !ok || len(options) == 0 {
+				return fmt.Errorf("catalog: options must be a non-empty array for config field %d in app %d", fieldIndex, appIndex)
 			}
 		}
 	}

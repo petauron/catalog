@@ -121,4 +121,56 @@ func TestPublishedSchemasCompileAndValidateV4Fixtures(t *testing.T) {
 			t.Fatal("schema accepted invalid fixture", name)
 		}
 	}
+
+	rawDefault := json.RawMessage(`"sugar-glider"`)
+	withOptions := validCatalog()
+	withOptions.Apps[0].Config = append(withOptions.Apps[0].Config, ConfigField{
+		Key:         "site",
+		Type:        "string",
+		Label:       LocalizedText{English: "Site", SimplifiedChinese: "站点"},
+		Description: LocalizedText{English: "Site", SimplifiedChinese: "站点"},
+		Default:     &rawDefault,
+		Options: []ConfigOption{
+			{Value: "sugar-glider", Label: LocalizedText{English: "Sugar Glider", SimplifiedChinese: "蜜袋鼯"}},
+		},
+	})
+	optionsRaw, err := MarshalCatalog(withOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	optionsVal, err := jsonschema.UnmarshalJSON(bytes.NewReader(optionsRaw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(optionsVal); err != nil {
+		t.Fatalf("schema rejected valid configField.options: %v", err)
+	}
+
+	invalidOptions := strings.Replace(string(optionsRaw), `"key":"site","type":"string"`, `"key":"site","type":"integer"`, 1)
+	invalidOptions = strings.Replace(invalidOptions, `"default":"sugar-glider",`, "", 1)
+	invalidOptionsVal, err := jsonschema.UnmarshalJSON(strings.NewReader(invalidOptions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(invalidOptionsVal); err == nil {
+		t.Fatal("schema accepted options on non-string field")
+	}
+
+	secretOptions := strings.Replace(string(optionsRaw), `"required":false,"secret":false,"default":"sugar-glider",`, `"required":false,"secret":true,`, 1)
+	secretOptionsVal, err := jsonschema.UnmarshalJSON(strings.NewReader(secretOptions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(secretOptionsVal); err == nil {
+		t.Fatal("schema accepted options on secret field")
+	}
+
+	emptyOptions := strings.Replace(string(optionsRaw), `"options":[{"value":"sugar-glider","label":{"en":"Sugar Glider","zh-CN":"蜜袋鼯"}}]`, `"options":[]`, 1)
+	emptyOptionsVal, err := jsonschema.UnmarshalJSON(strings.NewReader(emptyOptions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(emptyOptionsVal); err == nil {
+		t.Fatal("schema accepted empty options array")
+	}
 }
