@@ -5,7 +5,7 @@ on:
       product:
         description: Native product to verify and stage
         type: choice
-        options: [daylight, glivela, senlun]
+        options: [daylight, sites, glivela, senlun]
         required: true
       tag:
         description: Published upstream release tag
