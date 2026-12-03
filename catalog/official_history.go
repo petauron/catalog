@@ -63,16 +63,10 @@ func ExtendOfficialManifestHistory(previous OfficialManifestHistory, value Catal
 		return nil, err
 	}
 	for _, app := range value.Apps {
-		canonical, err := CanonicalAppManifest(app)
+		hash, err := officialManifestSHA256(app)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := json.Marshal(canonical)
-		if err != nil {
-			return nil, err
-		}
-		digest := sha256.Sum256(raw)
-		hash := hex.EncodeToString(digest[:])
 		if result[app.ID] == nil {
 			result[app.ID] = make(map[string]string)
 		}
@@ -83,4 +77,59 @@ func ExtendOfficialManifestHistory(previous OfficialManifestHistory, value Catal
 		result[app.ID][key] = hash
 	}
 	return result, nil
+}
+
+// ExtendOfficialDeploymentHistory preserves the v4 ledger separately. The
+// first v5 use of a v4 identity must prove the original full manifest digest.
+// Later publications can change presentation while retaining the deployment.
+func ExtendOfficialDeploymentHistory(previous, legacy OfficialManifestHistory, value Catalog) (OfficialManifestHistory, error) {
+	if value.SchemaVersion != SchemaVersionV5 {
+		return nil, fmt.Errorf("catalog: deployment history requires an official v5 directory")
+	}
+	result, err := ImportLegacyManifestHistory(previous)
+	if err != nil {
+		return nil, err
+	}
+	legacy, err = ImportLegacyManifestHistory(legacy)
+	if err != nil {
+		return nil, err
+	}
+	for _, app := range value.Apps {
+		deployment, err := DeploymentSHA256V5(app)
+		if err != nil {
+			return nil, err
+		}
+		key := PackageHistoryKey(app.Version, app.PackageRevision)
+		if existing := result[app.ID][key]; existing != "" {
+			if existing != deployment {
+				return nil, fmt.Errorf("catalog: published deployment changed for %s@%s", app.ID, key)
+			}
+		} else if original := legacy[app.ID][key]; original != "" {
+			hash, err := officialManifestSHA256(app)
+			if err != nil {
+				return nil, err
+			}
+			if original != hash {
+				return nil, fmt.Errorf("catalog: first v5 publication must preserve the historical recipe for %s@%s", app.ID, key)
+			}
+		}
+		if result[app.ID] == nil {
+			result[app.ID] = make(map[string]string)
+		}
+		result[app.ID][key] = deployment
+	}
+	return result, nil
+}
+
+func officialManifestSHA256(app AppManifest) (string, error) {
+	canonical, err := CanonicalAppManifest(app)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(canonical)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
 }

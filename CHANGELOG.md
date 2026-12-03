@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.11.0](https://github.com/petauron/catalog/compare/v0.10.0...v0.11.0) (2026-12-02)
+
+
+### Features
+
+* add content-addressed distribution ([#293](https://github.com/petauron/catalog/issues/293)) ([3cee54d](https://github.com/petauron/catalog/commit/3cee54d10f378299b5253298e730b54b745e2bdd)), closes [#290](https://github.com/petauron/catalog/issues/290)
+
+## [0.10.0](https://github.com/petauron/catalog/compare/v0.9.0...v0.10.0) (2026-12-02)
+
+
+### Features
+
+* **catalog:** compile and validate the schema v5 directory ([#288](https://github.com/petauron/catalog/issues/288)) ([fa2fd1c](https://github.com/petauron/catalog/commit/fa2fd1ce38dd47a4e9fd776137911f8d26d4ea79))
+* publish the official v5 directory with protected deployment history ([#289](https://github.com/petauron/catalog/issues/289)) ([56c95cf](https://github.com/petauron/catalog/commit/56c95cf27dee5708131a7c13c7b3e3630740b927))
+* **publish:** mirror independently versioned Senlun Agent packages ([e4f1afe](https://github.com/petauron/catalog/commit/e4f1afe509775e7d5344c32b1bd8a11173a69990))
+* **publish:** prepare verified official storage cutover ([aa77ae2](https://github.com/petauron/catalog/commit/aa77ae23161d14389b6fcb1a6a154dcb7e4288a4))
+* **publish:** verify and mirror split Glivela packages ([b28db34](https://github.com/petauron/catalog/commit/b28db348a0718dcbbff6b3aabc5839c24bce05c4)), closes [#276](https://github.com/petauron/catalog/issues/276)
+* **publish:** verify split Daylight and Caddy archives ([adbf5e2](https://github.com/petauron/catalog/commit/adbf5e20b95e0022b3160e83445b5918f1100847)), closes [#276](https://github.com/petauron/catalog/issues/276)
+
+
+### Bug Fixes
+
+* **publish:** advance an existing unified Catalog copy ([ff82fe4](https://github.com/petauron/catalog/commit/ff82fe45648b7080a4fe0a9942c8a105cd5a164b))
+* **publish:** bound-parallelize historical catalog storage copy ([#284](https://github.com/petauron/catalog/issues/284)) ([2787370](https://github.com/petauron/catalog/commit/2787370aaa64ec039d82d09b17817d15d7f0bc1a))
+
+## [0.9.0](https://github.com/petauron/catalog/compare/v0.8.0...v0.9.0) (2026-12-01)
+
+
+### Features
+
+* **catalog:** cut over Glivela controller recipe identity from meridian to glivela ([#271](https://github.com/petauron/catalog/issues/271)) ([e0fbad4](https://github.com/petauron/catalog/commit/e0fbad40a6382613d5df37903239ffd24b15f987))
+* **catalog:** cut over Keeper recipe identity to cpa-usage-keeper ([#275](https://github.com/petauron/catalog/issues/275)) ([c737caa](https://github.com/petauron/catalog/commit/c737caafab006771c902ee5793d2aa80d69e3c22))
+* **catalog:** reconcile stable Daylight releases ([#262](https://github.com/petauron/catalog/issues/262)) ([22e3b35](https://github.com/petauron/catalog/commit/22e3b358f6df58e40632d14f51967ae181a69003)), closes [#261](https://github.com/petauron/catalog/issues/261)
+* **catalog:** support native packages with pinned dependencies ([77055c7](https://github.com/petauron/catalog/commit/77055c7a72c0420277e0ff4a372335fd937eddb9)), closes [#276](https://github.com/petauron/catalog/issues/276)
+* **catalog:** verify and publish the Daylight static tree ([#263](https://github.com/petauron/catalog/issues/263)) ([2169c79](https://github.com/petauron/catalog/commit/2169c79c3dcd90cfe69b3ab3b23f4877209addd8))
+* **catalog:** verify the canonical Glivela UI identity ([050f8cd](https://github.com/petauron/catalog/commit/050f8cdbe62221c68e4a87fa9c642790cb3ca47b))
+* **publisher:** add optional shared-443 proxy service to glivela-agent ([#267](https://github.com/petauron/catalog/issues/267)) ([a38263e](https://github.com/petauron/catalog/commit/a38263ebdb8247512560beec1d7b9e458ffb7742))
+* **publisher:** publish unified Glivela node recipe as glivela-agent ([#266](https://github.com/petauron/catalog/issues/266)) ([1d5ced5](https://github.com/petauron/catalog/commit/1d5ced5ea1d2240a43a8c8410b3c605b6744d76d))
+
+
+### Bug Fixes
+
+* **catalog:** use the common output budget for Daylight extraction ([#260](https://github.com/petauron/catalog/issues/260)) ([f5e8d3f](https://github.com/petauron/catalog/commit/f5e8d3f0af86dbd537c6415c4cb43a112a3340c9))
+
 ## [0.8.0](https://github.com/petauron/catalog/compare/v0.7.0...v0.8.0) (2026-11-29)
 
 

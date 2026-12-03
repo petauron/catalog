@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { uploadCatalog } from "./upload-catalog-r2.mjs";
 
-function fixture(t) {
+function fixture(t, prefix = "vastora/catalog") {
   const directory = mkdtempSync(path.join(tmpdir(), "catalog-upload-test-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   mkdirSync(path.join(directory, "targets"));
@@ -17,7 +17,7 @@ function fixture(t) {
     const operation = args[5];
     const key = args[args.indexOf("--key") + 1];
     calls.push({ operation, key, args });
-    assert.ok(key.startsWith("vastora/catalog/"));
+    assert.ok(key.startsWith(`${prefix}/`));
     if (operation === "get-object") {
       if (!objects.has(key)) throw new Error("missing");
       writeFileSync(args[args.indexOf("--key") + 2], objects.get(key));
@@ -62,6 +62,15 @@ test("conflicting immutable bytes prevent activation", t => {
   f.objects.set("vastora/catalog/1.root.json", Buffer.from("different"));
   assert.throws(() => uploadCatalog(f.options, f.run), /conflicts/);
   assert.ok(!f.calls.some(call => call.key.endsWith("timestamp.json")));
+});
+
+test("unified staging writes only the new prefix and rechecks the source before activation", t => {
+  const f = fixture(t, "catalog/vastora/stable");
+  const options = { ...f.options, layout: "unified" };
+  assert.throws(() => uploadCatalog({ ...options, beforeActivate() { throw new Error("source changed"); } }, f.run), /source changed/);
+  assert.ok(!f.calls.some(call => call.key.endsWith("timestamp.json")));
+  uploadCatalog(options, f.run);
+  assert.equal(f.calls.at(-1).key, "catalog/vastora/stable/timestamp.json");
 });
 
 test("same immutable bytes are idempotent but activation conflict is never bypassed", t => {

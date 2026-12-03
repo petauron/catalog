@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/petauron/catalog/platform"
 )
 
 const MaxArtifactBytes int64 = 512 << 20
@@ -77,74 +79,15 @@ func ExtractArtifact(reader io.Reader, destination string, artifact Artifact, fi
 		if artifact.Format != "" && artifact.Format != "tar.gz" {
 			return nil, errors.New("catalog: unsupported artifact encoding")
 		}
-		compressed := &io.LimitedReader{R: reader, N: MaxArtifactBytes + 1}
-		gzipReader, err := gzip.NewReader(compressed)
+		members, err := readTarArtifact(reader, artifact.StripComponents, func(name string) bool {
+			_, wanted := declared[name]
+			return wanted
+		})
 		if err != nil {
 			return nil, err
 		}
-		defer gzipReader.Close()
-		uncompressed := &io.LimitedReader{R: gzipReader, N: MaxArtifactBytes + 1}
-		archive := tar.NewReader(uncompressed)
-		seen := map[string]bool{}
-		for entries := 0; ; entries++ {
-			header, nextErr := archive.Next()
-			if nextErr == io.EOF {
-				break
-			}
-			if nextErr != nil {
-				return nil, nextErr
-			}
-			if entries >= MaxArtifactEntries {
-				return nil, errors.New("catalog: archive has too many entries")
-			}
-			name := strings.TrimSuffix(header.Name, "/")
-			if !safeRelative(name) || seen[name] {
-				return nil, errors.New("catalog: unsafe or duplicate archive member")
-			}
-			seen[name] = true
-			if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir {
-				return nil, errors.New("catalog: archive links and special files are forbidden")
-			}
-			if header.Size < 0 || header.Size > MaxArtifactFileBytes {
-				return nil, errors.New("catalog: archive member exceeds bounds")
-			}
-			parts := strings.Split(name, "/")
-			if len(parts) <= artifact.StripComponents {
-				if header.Typeflag == tar.TypeDir {
-					continue
-				}
-				return nil, errors.New("catalog: path stripping removes a file")
-			}
-			name = strings.Join(parts[artifact.StripComponents:], "/")
-			if _, wanted := declared[name]; wanted && header.Typeflag != tar.TypeDir {
-				if _, exists := contents[name]; exists {
-					return nil, errors.New("catalog: path stripping collides")
-				}
-				raw, err := io.ReadAll(io.LimitReader(archive, MaxArtifactFileBytes+1))
-				if err != nil {
-					return nil, err
-				}
-				contents[name] = raw
-			}
-		}
-		// Read through the gzip footer to verify CRC and enforce the total bound.
-		buffer := make([]byte, 32768)
-		for {
-			n, readErr := uncompressed.Read(buffer)
-			for _, b := range buffer[:n] {
-				if b != 0 {
-					return nil, errors.New("catalog: unexpected archive trailing data")
-				}
-			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				return nil, readErr
-			}
-		}
-		if uncompressed.N <= 0 || compressed.N <= 0 {
-			return nil, errors.New("catalog: archive exceeds total size bound")
+		for name, member := range members {
+			contents[name] = member.data
 		}
 	}
 	for _, file := range files {
@@ -187,12 +130,95 @@ func ExtractArtifact(reader io.Reader, destination string, artifact Artifact, fi
 	return result, nil
 }
 
+type tarArtifactFile struct {
+	data []byte
+	mode int64
+}
+
+func readTarArtifact(reader io.Reader, stripComponents int, selectFile func(string) bool) (map[string]tarArtifactFile, error) {
+	contents := map[string]tarArtifactFile{}
+	compressed := &io.LimitedReader{R: reader, N: MaxArtifactBytes + 1}
+	gzipReader, err := gzip.NewReader(compressed)
+	if err != nil {
+		return nil, err
+	}
+	defer gzipReader.Close()
+	uncompressed := &io.LimitedReader{R: gzipReader, N: MaxArtifactBytes + 1}
+	archive := tar.NewReader(uncompressed)
+	seen := map[string]bool{}
+	for entries := 0; ; entries++ {
+		header, nextErr := archive.Next()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			return nil, nextErr
+		}
+		if entries >= MaxArtifactEntries {
+			return nil, errors.New("catalog: archive has too many entries")
+		}
+		name := strings.TrimSuffix(header.Name, "/")
+		if !safeRelative(name) || seen[name] {
+			return nil, errors.New("catalog: unsafe or duplicate archive member")
+		}
+		seen[name] = true
+		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir {
+			return nil, errors.New("catalog: archive links and special files are forbidden")
+		}
+		if header.Size < 0 || header.Size > MaxArtifactFileBytes {
+			return nil, errors.New("catalog: archive member exceeds bounds")
+		}
+		parts := strings.Split(name, "/")
+		if len(parts) <= stripComponents {
+			if header.Typeflag == tar.TypeDir {
+				continue
+			}
+			return nil, errors.New("catalog: path stripping removes a file")
+		}
+		name = strings.Join(parts[stripComponents:], "/")
+		if header.Typeflag != tar.TypeDir && (selectFile == nil || selectFile(name)) {
+			if _, exists := contents[name]; exists {
+				return nil, errors.New("catalog: path stripping collides")
+			}
+			raw, err := io.ReadAll(io.LimitReader(archive, MaxArtifactFileBytes+1))
+			if err != nil {
+				return nil, err
+			}
+			contents[name] = tarArtifactFile{data: raw, mode: header.Mode}
+		}
+	}
+	// Read through the gzip footer to verify CRC and enforce the total bound.
+	buffer := make([]byte, 32768)
+	for {
+		n, readErr := uncompressed.Read(buffer)
+		for _, b := range buffer[:n] {
+			if b != 0 {
+				return nil, errors.New("catalog: unexpected archive trailing data")
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+	}
+	if uncompressed.N <= 0 || compressed.N <= 0 {
+		return nil, errors.New("catalog: archive exceeds total size bound")
+	}
+	return contents, nil
+}
+
 func VerifyELF(path, architecture string) error {
 	value, err := elf.Open(path)
 	if err != nil {
 		return errors.New("catalog: native artifact is not a valid ELF executable")
 	}
 	defer value.Close()
+	return verifyELFPlatform(value, architecture)
+}
+
+func verifyELFPlatform(value *elf.File, architecture string) error {
 	expected := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[architecture]
 	if expected == elf.EM_NONE || value.Machine != expected || value.Class != elf.ELFCLASS64 || value.Data != elf.ELFDATA2LSB || (value.Type != elf.ET_EXEC && value.Type != elf.ET_DYN) {
 		return errors.New("catalog: native artifact platform mismatch")
@@ -213,10 +239,6 @@ func VerifyNativeArtifactWithClient(ctx context.Context, client *http.Client, ap
 	if err := ValidateApp(app); err != nil {
 		return err
 	}
-	files, err := NativeArtifactFiles(app, artifact.Name)
-	if err != nil {
-		return err
-	}
 	declared := false
 	for _, candidate := range app.Artifacts {
 		if candidate == artifact {
@@ -225,6 +247,17 @@ func VerifyNativeArtifactWithClient(ctx context.Context, client *http.Client, ap
 	}
 	if !declared {
 		return errors.New("catalog: undeclared artifact")
+	}
+	if app.Runtime.Kind == "native" && app.Runtime.Version == NativePackageVersion {
+		target := platform.Target{OS: artifact.OperatingSystem, Architecture: artifact.Architecture}
+		_, err := AssembleNativePackage(app, target, func(part Artifact) ([]byte, error) {
+			return DownloadArtifact(ctx, client, part)
+		})
+		return err
+	}
+	files, err := NativeArtifactFiles(app, artifact.Name)
+	if err != nil {
+		return err
 	}
 	raw, err := DownloadArtifact(ctx, client, artifact)
 	if err != nil {

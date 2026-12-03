@@ -15,8 +15,14 @@ var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var runtimeName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
 var userName = regexp.MustCompile(`^(?:[a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})(?::(?:[a-z_][a-z0-9_-]{0,31}|[0-9]{1,10}))?$`)
 
+// IsNativeServicesRuntime reports the contracts using the multi-service executor.
+func IsNativeServicesRuntime(kind string, version int) bool {
+	return version == 2 && (kind == "systemd" || kind == "native") ||
+		kind == "native" && version == NativePackageVersion
+}
+
 func knownRuntimeVersion(kind string, version int) bool {
-	return (kind == "docker" && version == 1) || (kind == "systemd" && (version == 1 || version == 2)) || (kind == "native" && version == 2)
+	return version == 1 && (kind == "docker" || kind == "systemd") || IsNativeServicesRuntime(kind, version)
 }
 
 // UnmarshalJSON keeps a future runtime opaque without relaxing known versions.
@@ -157,11 +163,11 @@ func ValidateRuntime(app AppManifest) error {
 		}
 		storage[item.Name] = true
 	}
-	if r.Version == 2 {
+	if r.Version == 2 || r.Version == NativePackageVersion {
 		return validateNativeServices(app, caps)
 	}
 	if r.NativeServices != nil {
-		return errors.New("catalog: nativeServices requires a supported native version 2 runtime")
+		return errors.New("catalog: nativeServices requires a supported native services runtime")
 	}
 	if r.Kind == "docker" {
 		if r.Docker == nil || r.Systemd != nil || len(r.Docker.Containers) < 1 || len(r.Docker.Containers) > 32 {
@@ -250,6 +256,9 @@ func ValidateRuntime(app AppManifest) error {
 }
 
 func validateSystemdProcess(app AppManifest, s *SystemdRuntime, caps, storage map[string]bool, writableState []string, stateCredentials map[string]StateCredential) error {
+	if s.Bundle != "" {
+		return errors.New("catalog: bundle requires the native package runtime")
+	}
 	artifactFound := false
 	for _, artifact := range app.Artifacts {
 		if artifact.Name == s.Artifact {
@@ -271,6 +280,10 @@ func validateSystemdProcess(app AppManifest, s *SystemdRuntime, caps, storage ma
 	if !entryFound {
 		return errors.New("catalog: executable must reference an explicitly executable artifact file")
 	}
+	return validateNativeProcess(app, s, caps, storage, writableState, stateCredentials)
+}
+
+func validateNativeProcess(app AppManifest, s *SystemdRuntime, caps, storage map[string]bool, writableState []string, stateCredentials map[string]StateCredential) error {
 	if err := validateProcess(app, s.User, nil, s.Arguments, s.Environment, s.ConfigFiles, s.Health, s.Limits, caps, false); err != nil {
 		return err
 	}
@@ -491,6 +504,9 @@ func CheckRuntimeSupport(app AppManifest, available ExecutorSupport) SupportResu
 	// The systemd v2 executor implements both released native contracts. This
 	// is an explicit promise, not a general assumption about future versions.
 	if r.Kind == "systemd" && r.Version == 1 && available.Versions[r.Kind] == 2 {
+		versionSupported = true
+	}
+	if r.Kind == "native" && r.Version == 2 && available.Versions[r.Kind] == NativePackageVersion {
 		versionSupported = true
 	}
 	if !knownRuntimeVersion(r.Kind, r.Version) || !versionSupported {

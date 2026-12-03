@@ -1,0 +1,55 @@
+name: Stage official catalog storage
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact current signed catalog revision approved for copying
+        type: string
+        required: true
+      from_revision:
+        description: Reviewed revision at the unified destination for a forward copy
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: official-catalog-stable
+  queue: max
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'petauron/catalog' && github.ref == 'refs/heads/main' && vars.CATALOG_DISTRIBUTION_ENABLED != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: catalog-signing
+    permissions:
+      # The ledger query must see drafts to detect interrupted publications.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Build the TUF verifier
+        run: |
+          npm ci --ignore-scripts
+          go build -o "$RUNNER_TEMP/catalog-verify" ./cmd/catalog-verify
+      - name: Copy and verify the approved public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATALOG_REVISION: ${{ inputs.revision }}
+          CATALOG_FROM_REVISION: ${{ inputs.from_revision }}
+          CATALOG_VERIFY: ${{ runner.temp }}/catalog-verify
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+          R2_BUCKET_NAME: ${{ vars.CATALOG_R2_BUCKET_NAME }}
+          R2_ENDPOINT: https://${{ vars.CATALOG_CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: node scripts/stage-catalog-storage.mjs

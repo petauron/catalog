@@ -6,21 +6,20 @@ import { createHash } from "node:crypto";
 import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { uploadCatalog } from "./upload-catalog-r2.mjs";
+import { catalogStoragePrefix, uploadCatalog } from "./upload-catalog-r2.mjs";
 import semver from "semver";
 
 const assetName = "catalog-publication.json";
-const origin = "https://downloads.petauron.com/vastora/catalog/";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const uiTargetName = name => /^ui-(?:meridian|glivela)-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\.(?:js|css)$/.test(name);
-const fileName = name => /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.stable\.json|timestamp\.json|publication-state\.json|manifest-history\.json)$/.test(name) || /^targets\/[a-f0-9]{64}\./.test(name) && uiTargetName(name.slice(73));
+const fileName = name => /^(?:[1-9][0-9]*\.(?:root|targets|snapshot)\.json|targets\/[a-f0-9]{64}\.stable\.json|timestamp\.json|publication-state\.json|manifest-history\.json|deployment-history\.json)$/.test(name) || /^targets\/[a-f0-9]{64}\./.test(name) && uiTargetName(name.slice(73));
 
-function hasDurableLedger(release) {
+export function hasDurableLedger(release, expectedAsset = assetName) {
   // GitHub creates a release before uploading its assets. A failed upload can
   // reserve a revision without saving any signed bytes. Only the authenticated
   // asset inventory may prove this; a network/download error is not absence.
   if (!Array.isArray(release.assets)) throw new Error("Cannot verify pending ledger asset inventory");
-  const assets = release.assets.filter(asset => asset.name === assetName);
+  const assets = release.assets.filter(asset => asset.name === expectedAsset);
   if (assets.length > 1) throw new Error("Ambiguous publication ledger assets");
   if (assets[0]?.state === "uploaded" && Number.isSafeInteger(assets[0].size) && assets[0].size > 0 && assets[0].size <= 40 * 1024 * 1024) return true;
   if (!release.draft || (assets[0] && assets[0].state !== "starter")) throw new Error("Published ledger asset is missing or invalid");
@@ -29,9 +28,9 @@ function hasDurableLedger(release) {
 
 // A downloaded asset is not a ledger until it matches the authenticated release
 // inventory. Repeat this check in the signing stage, not only during planning.
-export function verifyLedgerAsset(release, raw, { legacy = false } = {}) {
-  if (!hasDurableLedger(release)) throw new Error("Publication ledger is incomplete");
-  const asset = release.assets.find(item => item.name === assetName);
+export function verifyLedgerAsset(release, raw, { legacy = false, expectedAsset = assetName } = {}) {
+  if (!hasDurableLedger(release, expectedAsset)) throw new Error("Publication ledger is incomplete");
+  const asset = release.assets.find(item => item.name === expectedAsset);
   if (raw.length !== asset.size || (!legacy && !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? "")) || (asset.digest && asset.digest !== `sha256:${hash(raw)}`)) throw new Error("Publication ledger asset digest mismatch");
 }
 
@@ -91,9 +90,13 @@ export function validatePublication(bundle) {
   }
   const state = JSON.parse(Buffer.from(bundle.files["publication-state.json"] ?? "", "base64"));
   const history = JSON.parse(Buffer.from(bundle.files["manifest-history.json"] ?? "", "base64"));
-  if (state.revision !== bundle.revision || state.channel !== "stable" || !/^[a-f0-9]{64}$/.test(state.sha256) || Object.keys(history).length === 0) throw new Error("Ledger acceptance does not match publication");
+  if (state.revision !== bundle.revision || state.channel !== "stable" || !/^[a-f0-9]{64}$/.test(state.sha256)) throw new Error("Ledger acceptance does not match publication");
   const target = Buffer.from(bundle.files[`targets/${state.sha256}.stable.json`] ?? "", "base64");
   if (hash(target) !== state.sha256 || !bundle.files["timestamp.json"] || !bundle.files[`${state.revision}.targets.json`] || !bundle.files[`${state.revision}.snapshot.json`]) throw new Error("Incomplete publication ledger");
+  const directoryV5 = JSON.parse(target).catalog?.schemaVersion === 5;
+  const deploymentHistory = bundle.files["deployment-history.json"];
+  if (directoryV5 !== Boolean(deploymentHistory) || (!directoryV5 && Object.keys(history).length === 0)) throw new Error("Ledger history does not match the signed directory schema");
+  if (directoryV5 && (!bundle.inputCatalog || Object.keys(JSON.parse(Buffer.from(deploymentHistory, "base64"))).length === 0)) throw new Error("Incomplete v5 deployment history");
   return state;
 }
 
@@ -105,7 +108,10 @@ export function unpackPublication(bundle, directory) {
 }
 
 export function publishCatalog(options, run = execFileSync, upload = uploadCatalog) {
-  const { revision, commit, repository, work, rootDirectory, catalog, targetCustom, binDirectory, bucket, endpoint, bootstrap = false, supersede = false, runURL, uiBundle, uiStyle, legacyV3 = false } = options;
+  const { revision, commit, repository, work, rootDirectory, catalog, targetCustom, binDirectory, bucket, endpoint, bootstrap = false, supersede = false, runURL, uiBundle, uiStyle, legacyV3 = false, directoryV5 = false } = options;
+  const prefix = catalogStoragePrefix(options.layout);
+  if (directoryV5 && (options.layout !== "unified" || legacyV3)) throw new Error("Directory v5 requires unified catalog storage");
+  const origin = `https://downloads.petauron.com/${prefix}/`;
   // Report only fixed stage names. Child-process errors may contain protected
   // signer or storage details, so the workflow must never print them.
   const stage = name => console.error(`Catalog publication stage: ${name}`);
@@ -155,6 +161,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   stage("load-protected-ledger");
   if (plan.resume) {
     bundle = readLedger(plan.resume);
+    if (directoryV5 !== Boolean(bundle.files["deployment-history.json"])) throw new Error("Retry must preserve the signed directory schema");
     if (bundle.catalogSHA256 !== catalogSHA256) throw new Error("Retry catalog differs from the approved publication");
     if (uiBundle) {
       for (const asset of [uiBundle, uiStyle]) {
@@ -168,9 +175,10 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
       plan.superseded = plan.predecessors;
     }
   }
-  const storagePredecessors = plan.superseded?.filter(hasDurableLedger);
+  const storagePredecessors = plan.superseded?.filter(release => hasDurableLedger(release));
   const predecessor = storagePredecessors ? storagePredecessors[0] : plan.previous;
   if (predecessor) previous = readLedger(predecessor);
+  if (!directoryV5 && previous?.files["deployment-history.json"]) throw new Error("The official directory schema cannot be downgraded");
   if (!uiBundle && Object.keys(previous?.files ?? {}).some(file => /^targets\/[a-f0-9]{64}\.ui-(?:meridian|glivela)-/.test(file))) throw new Error("Glivela UI cannot be omitted after its first signed publication");
   if (plan.resume) {
     unpackPublication(bundle, staged);
@@ -178,6 +186,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
     const args = ["--catalog", catalog, "--revision", String(revision), "--output", staged];
     if (targetCustom) args.push("--target-custom", targetCustom);
     if (legacyV3) args.push("--legacy-v3");
+    if (directoryV5) args.push("--directory-v5");
     if (uiBundle) {
       for (const asset of [uiBundle, uiStyle]) {
         const name = path.basename(asset);
@@ -190,6 +199,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
       const prior = path.join(work, "previous");
       unpackPublication(previous, prior);
       args.push("--previous", path.join(prior, "publication-state.json"), "--history", path.join(prior, "manifest-history.json"));
+      if (previous.files["deployment-history.json"]) args.push("--deployment-history", path.join(prior, "deployment-history.json"));
     } else args.push("--bootstrap");
     const roots = readdirSync(rootDirectory).filter(name => /^[1-9][0-9]*\.root\.json$/.test(name)).sort((a, b) => Number(a.split(".")[0]) - Number(b.split(".")[0]));
     if (roots.length === 0 || roots.some((name, i) => name !== `${i + 1}.root.json`)) throw new Error("An independently reviewed, consecutive root chain is required");
@@ -263,7 +273,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   // Observe and compare the previous timestamp via authenticated storage, not
   // the CDN. An interrupted activation can only resume the exact saved bytes.
   const output = path.join(work, "r2-timestamp.json");
-  const awsArgs = ["--cli-connect-timeout", "10", "--cli-read-timeout", "60", "s3api", "get-object", "--bucket", bucket, "--endpoint-url", endpoint, "--key", "vastora/catalog/timestamp.json", output, "--no-cli-pager"];
+  const awsArgs = ["--cli-connect-timeout", "10", "--cli-read-timeout", "60", "s3api", "get-object", "--bucket", bucket, "--endpoint-url", endpoint, "--key", `${prefix}/timestamp.json`, output, "--no-cli-pager"];
   let previousETag;
   let activated = false;
   stage("compare-r2-timestamp");
@@ -290,7 +300,7 @@ export function publishCatalog(options, run = execFileSync, upload = uploadCatal
   }
   if (!activated) {
     stage("upload-catalog-to-r2");
-    upload({ directory: staged, bucket, endpoint, bootstrap: !previousETag, previousETag }, run);
+    upload({ directory: staged, bucket, endpoint, bootstrap: !previousETag, previousETag, layout: options.layout }, run);
   }
   stage("verify-public-catalog");
   execute(verifier, ["--origin", origin, ...verifyArgs]);

@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: Publish a verified release, reviewed recipe change, or run auto-reconcile
+        description: Publish a verified release, reviewed recipe change, migrate the directory to v5, or run auto-reconcile
         type: choice
-        options: [release, reviewed, reconcile]
+        options: [release, reviewed, migrate-v5, reconcile]
         default: release
       application:
         description: Reviewed source identifier (release only)
@@ -35,6 +35,7 @@ jobs:
     if: >-
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       (github.event_name != 'workflow_dispatch' || inputs.kind == 'reconcile')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -71,6 +72,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind == 'release' && inputs.application == 'glivela' && needs.discover.result == 'skipped') ||
        (needs.discover.result == 'success' && needs.discover.outputs.should_publish == 'true' && needs.discover.outputs.kind == 'release' && needs.discover.outputs.application == 'glivela'))
     runs-on: ubuntu-24.04
@@ -127,6 +129,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind == 'release' && inputs.application == 'senlun' && needs.discover.result == 'skipped') ||
        (needs.discover.result == 'success' && needs.discover.outputs.should_publish == 'true' && needs.discover.outputs.kind == 'release' && needs.discover.outputs.application == 'senlun'))
     runs-on: ubuntu-24.04
@@ -185,6 +188,7 @@ jobs:
       !cancelled() &&
       github.repository == 'petauron/catalog' &&
       github.ref == 'refs/heads/main' &&
+      vars.CATALOG_DISTRIBUTION_ENABLED != 'true' &&
       (needs.mirror-glivela.result == 'success' || needs.mirror-glivela.result == 'skipped') &&
       (needs.mirror-senlun.result == 'success' || needs.mirror-senlun.result == 'skipped') &&
       ((github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile' && needs.discover.result == 'skipped') ||
@@ -241,6 +245,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG_RECONCILED: ${{ needs.discover.result == 'success' }}
+          CATALOG_STORAGE_LAYOUT: ${{ vars.CATALOG_STORAGE_LAYOUT }}
           CATALOG_REQUEST_KIND: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.kind || needs.discover.outputs.kind }}
           CATALOG_APPLICATION: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.application || needs.discover.outputs.application }}
           CATALOG_SOURCE_TAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.kind != 'reconcile') && inputs.tag || needs.discover.outputs.tag }}
@@ -285,6 +290,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CATALOG_SIGNERS: ${{ secrets.CATALOG_SIGNERS }}
+          CATALOG_STORAGE_LAYOUT: ${{ vars.CATALOG_STORAGE_LAYOUT }}
           CATALOG_KEY_DIRECTORY: ${{ runner.temp }}/catalog-signers
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

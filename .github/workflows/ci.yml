@@ -179,14 +179,22 @@ jobs:
           node --check scripts/stage-glivela-native.mjs
           node --check scripts/stage-senlun-native.mjs
           node --test scripts/*.test.mjs
+      - name: Validate reviewed distribution source
+        if: steps.scope.outputs.go == 'true' && hashFiles('catalog/distribution.json') != ''
+        run: go run ./cmd/catalog-check --distribution-source catalog/distribution.json
       - if: steps.scope.outputs.go == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: petauron/vastora
-          ref: 06ac18920660756f4623d6861ea671f1727c39a8
+          ref: 22c89ecca88dfa22688ca0349daa45fe1d7b50d5
           path: vastora-consumer
           persist-credentials: false
-      - name: Validate production recipe with the reviewed schema 4 consumer
+      - if: steps.scope.outputs.go == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: vastora-consumer/go.mod
+          cache: false
+      - name: Validate production recipe with the reviewed consumer
         if: steps.scope.outputs.go == 'true'
         run: |
           (cd vastora-consumer && sh scripts/check-independent-catalog.sh --catalog ../catalog/catalog.json --root-directory ../catalog/trust)

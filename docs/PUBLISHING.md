@@ -1,9 +1,73 @@
 # Independent signed catalog publication
 
+See [Content-addressed distribution](DISTRIBUTION.md) for publishing the
+signed directory backed by `.vast` packages and digest objects. The procedures
+below apply to the historical catalog publisher.
+
 The catalog is a release product, not a deployment controller. Its pipeline never
 contacts a Center or Agent. Clients retain the `vastora-official` identity,
 `stable` channel and `https://downloads.petauron.com/vastora/catalog/` origin.
+
+### Storage layout cutover
+
+The unified origin is `https://downloads.petauron.com/catalog/vastora/stable/`.
+Run **Stage official catalog storage** from protected `main` with the reviewed
+current `catalog-rN` revision number. This job shares the stable publisher's
+concurrency group. It verifies the active ledger and TUF chain from the trusted
+root, copies historical public metadata by exact key, verifies each immutable
+object readback, then activates the copied timestamp if the legacy timestamp
+still matches. It uses the original signed bytes and the existing ledger.
+
+For an empty unified prefix, leave `from_revision` empty. To advance an existing
+unified copy, set `from_revision` to its reviewed public revision and
+`revision` to the current legacy revision. The workflow verifies both releases
+and both public TUF chains before copying. It verifies each copied object and
+replaces the unified timestamp only if its ETag still matches the reviewed
+destination. If the destination already serves the requested revision, the
+workflow verifies it and exits without writing.
+
+Coordinate the stage job and the publisher change in the same cutover window.
+After the new origin verifies, set `CATALOG_STORAGE_LAYOUT` to `unified` in
+`catalog-signing`. New publications compare and conditionally replace the
+timestamp at the new origin. Configure the Center official Catalog origin to
+the new address. Its stored stable-channel trust and revision state continue to
+apply. The legacy layout remains the publication default until the cutover.
 Installing/upgrading an application still requires an administrator's action.
+
+### Schema 5 payload
+
+The schema 5 directory contains `packages`, `releases`, and `channels`.
+Packages carry the app's name, description, license, and configuration labels.
+Releases carry the version and package revision together with typed runtime,
+artifacts, images, host access, service definitions, and configuration inputs.
+Native runtime v3 keeps one application archive per platform and locks external
+dependencies in the release's existing runtime declarations.
+
+The initial directory has a single `stable` channel with one entry per
+package. Each entry binds the package ID, version, and package revision to
+the SHA-256 of its canonical release JSON. The digest includes deployment
+fields and canonical configuration defaults. Package presentation stays in
+the same signed target and can change without changing the release digest.
+
+```sh
+go run ./cmd/catalog compile-v5 --catalog catalog/catalog.json > directory-v5.json
+go run ./cmd/catalog-check --schema 5 --catalog directory-v5.json
+```
+
+These tools compile and check an unsigned candidate from reviewed schema 4
+recipe source. The official TUF reader accepts both schema versions and
+retains the verified payload's schema in its recipe view. Custom signed
+envelopes continue to use schema 4.
+
+After the deployed readers accept v5 and the publisher is already using
+unified storage, run the protected publish workflow with `kind=migrate-v5`.
+The first v5 target carries the currently signed recipes and custom metadata
+into a higher revision. It preserves the existing TUF root, channel and full
+manifest history. A separate protected deployment history then allows
+presentation changes while enforcing immutable deployment fields for each
+package, version and recipe revision. Both histories stay in the GitHub
+publication ledger. Subsequent releases inherit the stable directory schema
+from that ledger.
 
 ## Release request contract
 
@@ -58,14 +122,15 @@ For automatic publication, an unprivileged `discover` job (running outside the
   Vastora shared-443 `proxy` TCP service; role enrollments are supplied
   separately after installation. Legacy split node keys (`glivela-entry`,
   `glivela-node`, `glivela-dual`) remain in immutable signed history only.
-- Daylight's release workflow delivers both archives directly to its public R2
-  prefix. Catalog verifies the protected main push, successful publishing job
-  and exact merged PR head CI. It compares the release inventory and checksums
-  with the public archives, then checks every static file against the released
-  Git tree. The same signed revision updates `daylight` while preserving its
-  shared Caddy configuration. For a multi-page archive, the recipe declares the
-  complete file inventory and requires the Agent's `shared-caddy-files`
-  capability.
+- Daylight's release workflow delivers the site's two architecture archives
+  and the independently versioned Caddy archives to their public R2 release
+  directories. Catalog verifies the protected main push, publishing job and
+  exact merged PR head CI, compares the release digests, checks every site file
+  against its released Git tree and compares the independent Caddy files with
+  the pinned upstream archive. The signed recipe preserves the shared gateway
+  settings and declares Caddy as a native dependency. Before publishing the
+  first stable split release, install the new Vastora consumer and verify that
+  its Agents report both `native-packages` and `shared-caddy-files`.
 - Pending draft `catalog-rN` releases block automatic publication fail-closed, two
   consecutive failed automated `mirror-glivela`, `mirror-senlun`, or `publish` runs trip a
   circuit breaker until a manual recovery run succeeds, and setting Repository Variable
