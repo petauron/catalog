@@ -1,0 +1,1362 @@
+{
+  "channels": [
+    {
+      "name": "stable",
+      "releases": [
+        {
+          "release": {
+            "component": "glivela",
+            "version": "v0.12.0",
+            "revision": 1
+          },
+          "sha256": ""
+        },
+        {
+          "release": {
+            "component": "senlun",
+            "version": "v0.11.0",
+            "revision": 5
+          },
+          "sha256": ""
+        },
+        {
+          "release": {
+            "component": "senlun-agent",
+            "version": "v0.4.0",
+            "revision": 11
+          },
+          "sha256": ""
+        },
+        {
+          "release": {
+            "component": "glivela-agent",
+            "version": "v0.12.0",
+            "revision": 2
+          },
+          "sha256": ""
+        },
+        {
+          "release": {
+            "component": "vastora-center",
+            "version": "v0.18.0"
+          },
+          "sha256": ""
+        },
+        {
+          "release": {
+            "component": "vastora-agent",
+            "version": "v0.18.0"
+          },
+          "sha256": ""
+        }
+      ],
+      "presentation": {
+        "glivela": {
+          "name": {
+            "en": "Glivela",
+            "zh-CN": "Glivela"
+          },
+          "description": {
+            "en": "Glivela controller with private mTLS management and retained subscription identities. Import existing business data before activation.",
+            "zh-CN": "Glivela 控制端，提供私网 mTLS 管理并保留订阅身份；激活前导入现有业务数据。"
+          },
+          "license": "Apache-2.0",
+          "settings": {
+            "administrator_certificate_id": {
+              "label": {
+                "en": "Administrator certificate identity",
+                "zh-CN": "管理员证书身份"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "business_key_path": {
+              "label": {
+                "en": "Imported storage key path",
+                "zh-CN": "已导入存储密钥路径"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "ca_pem": {
+              "label": {
+                "en": "Trusted CA PEM",
+                "zh-CN": "受信 CA PEM"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "certificate_pem": {
+              "label": {
+                "en": "Client/server certificate PEM",
+                "zh-CN": "客户端或服务端证书 PEM"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "panel_access_json": {
+              "label": {
+                "en": "Managed panel access",
+                "zh-CN": "受管面板访问"
+              },
+              "description": {
+                "en": "Provisioned by Vastora; not administrator input.",
+                "zh-CN": "由 Vastora 自动供应，不需要手工填写。"
+              }
+            },
+            "private_key_pem": {
+              "label": {
+                "en": "Private key PEM",
+                "zh-CN": "私钥 PEM"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "subscriptions_listen": {
+              "label": {
+                "en": "Subscription listener (activate after import)",
+                "zh-CN": "订阅监听地址（导入后激活）"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            }
+          }
+        },
+        "glivela-agent": {
+          "name": {
+            "en": "Glivela Node",
+            "zh-CN": "Glivela 节点端"
+          },
+          "description": {
+            "en": "One managed node with independently enrolled workers.",
+            "zh-CN": "统一安装，按需启用线路能力。"
+          },
+          "license": "Apache-2.0",
+          "settings": {
+            "backend_port": {
+              "label": {
+                "en": "Private shared-443 Xray backend port (optional)",
+                "zh-CN": "共享 443 后端端口（可选）"
+              },
+              "description": {
+                "en": "Optional TCP backend port for hosts sharing public 443 through Vastora HAProxy. Leave empty unless binding a shared-443 entry.",
+                "zh-CN": "仅在通过 Vastora HAProxy 共享公网 443 时填写；未启用共享 443 时留空。"
+              }
+            },
+            "ca_pem": {
+              "label": {
+                "en": "Trusted CA PEM",
+                "zh-CN": "受信 CA PEM"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "controller_url": {
+              "label": {
+                "en": "Private controller HTTPS URL",
+                "zh-CN": "私网控制端 HTTPS 地址"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            },
+            "network_interface": {
+              "label": {
+                "en": "Private network interface",
+                "zh-CN": "私网网卡名称"
+              },
+              "description": {
+                "en": "Initial installation input; preserve existing application configuration on update.",
+                "zh-CN": "仅用于首次安装；更新保留应用已有配置。"
+              }
+            }
+          }
+        },
+        "senlun": {
+          "name": {
+            "en": "Senlun",
+            "zh-CN": "Senlun"
+          },
+          "description": {
+            "en": "Independent server monitoring with its own dashboard, authentication and data. Manage nodes and create Agent enrollment tokens in Senlun.",
+            "zh-CN": "独立服务器监控应用，自带面板、登录和数据存储。在 Senlun 中管理节点并创建探针配对令牌。"
+          },
+          "license": "Apache-2.0",
+          "settings": {
+            "public_url": {
+              "label": {
+                "en": "Dashboard HTTPS origin",
+                "zh-CN": "面板 HTTPS 地址"
+              },
+              "description": {
+                "en": "The exact HTTPS origin used in your browser, such as https://senlun.example.com. No subpath. Configure the matching access entry before signing in. Agents use their separately configured reachable HTTPS URL.",
+                "zh-CN": "浏览器实际访问的 HTTPS 地址，例如 https://senlun.example.com，不含子路径。登录前需配置匹配的访问入口。探针使用单独配置的、可访问的 HTTPS 地址。"
+              }
+            },
+            "trusted_proxy_ip": {
+              "label": {
+                "en": "Trusted reverse proxy IP",
+                "zh-CN": "可信反向代理 IP"
+              },
+              "description": {
+                "en": "Optional exact transport peer IP. Enable only when that proxy discards client-supplied X-Real-IP and overwrites it with the verified visitor IP. Empty disables forwarded visitor IPs.",
+                "zh-CN": "可选，填写反代连接 Senlun 时的准确来源 IP。仅在反代会丢弃客户端提供的 X-Real-IP 并用已核实的访客 IP 覆写时启用。留空不信任转发的访客 IP。"
+              }
+            }
+          }
+        },
+        "senlun-agent": {
+          "name": {
+            "en": "Senlun Agent",
+            "zh-CN": "Senlun 探针"
+          },
+          "description": {
+            "en": "Outbound host monitoring. Supply a reachable Senlun HTTPS URL and an enrollment token created in Senlun, including for a service installed outside Vastora. No Docker required.",
+            "zh-CN": "主动连接监控主机的原生探针。填写可访问的 Senlun HTTPS 地址和在 Senlun 中创建的配对令牌，支持 Vastora 之外独立安装的监控主机，无需 Docker。"
+          },
+          "license": "Apache-2.0",
+          "settings": {
+            "enrollment_token": {
+              "label": {
+                "en": "Senlun enrollment token",
+                "zh-CN": "Senlun 配对令牌"
+              },
+              "description": {
+                "en": "Required for first enrollment. Leave empty when importing an existing identity; later upgrades retain the saved identity.",
+                "zh-CN": "首次配对时需要；导入既有身份时留空，后续升级保留已保存身份。"
+              }
+            },
+            "existing_identity": {
+              "label": {
+                "en": "Existing Agent identity (JSON)",
+                "zh-CN": "现有探针身份（JSON）"
+              },
+              "description": {
+                "en": "Optional private credential JSON for an explicitly approved handover. Stop the previous collector first. The installer validates the Service URL and retains the monitoring identity without enrollment. Initial install only; never paste it into an issue or report.",
+                "zh-CN": "仅首次接管时可选填受限保存的探针凭据 JSON；先停止原探针。安装器核对监控地址并保留原身份，不重新配对。不要写入 issue 或报告。"
+              }
+            },
+            "geoip_provider": {
+              "label": {
+                "en": "Country discovery",
+                "zh-CN": "自动国家或地区查询"
+              },
+              "description": {
+                "en": "geojs (default), ipinfo, or disabled. The provider sees the public egress IP and Agent version, never Senlun credentials or metrics. Omit on upgrade to retain the current choice.",
+                "zh-CN": "填写 geojs（默认）、ipinfo 或 disabled。查询服务会看到出口公网 IP 和探针版本，不会收到 Senlun 凭据或监控指标。升级时留空保留当前选择。"
+              }
+            },
+            "node_group": {
+              "label": {
+                "en": "Node group",
+                "zh-CN": "节点分组"
+              },
+              "description": {
+                "en": "Optional group shown in Senlun. Leave empty for no group.",
+                "zh-CN": "Senlun 中的节点分组，可留空。"
+              }
+            },
+            "node_name": {
+              "label": {
+                "en": "Node name",
+                "zh-CN": "节点名称"
+              },
+              "description": {
+                "en": "The name shown for this host in Senlun.",
+                "zh-CN": "此主机在 Senlun 中显示的名称。"
+              }
+            },
+            "node_region": {
+              "label": {
+                "en": "Country code",
+                "zh-CN": "国家或地区代码"
+              },
+              "description": {
+                "en": "Optional ISO country code such as SG or US. A manual code takes priority over automatic discovery; omitted upgrade fields preserve existing settings.",
+                "zh-CN": "可选 ISO 国家或地区代码，例如 SG、US。手动代码优先于自动查询；升级时未填写的字段保留现有设置。"
+              }
+            },
+            "service_http_proxy": {
+              "label": {
+                "en": "Private management HTTP proxy",
+                "zh-CN": "私网管理 HTTP 代理"
+              },
+              "description": {
+                "en": "Optional explicit HTTP CONNECT proxy for the Senlun service connection on a no-TUN host, such as http://127.0.0.1:1056. Leave empty for the normal connection. Network probes still measure their targets directly.",
+                "zh-CN": "无 TUN 主机连接 Senlun 时，可填写已配置的回环 HTTP CONNECT 代理，例如 http://127.0.0.1:1056。普通节点留空；延迟探测仍直接连接目标。"
+              }
+            },
+            "service_url": {
+              "label": {
+                "en": "Senlun HTTPS URL",
+                "zh-CN": "Senlun HTTPS 地址"
+              },
+              "description": {
+                "en": "An HTTPS URL ending in / that this host can reach without an interactive browser login, for example https://monitor.example.com/. The service can be installed independently of Vastora.",
+                "zh-CN": "本机无需浏览器交互登录即可访问、以 / 结尾的 HTTPS 地址，例如 https://monitor.example.com/。监控主机可以独立于 Vastora 安装。"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "releases": [
+    {
+      "release": {
+        "component": "glivela",
+        "version": "v0.12.0",
+        "revision": 1
+      },
+      "kind": "container",
+      "images": [
+        {
+          "name": "controller",
+          "reference": "ghcr.io/petauron/glivela@sha256:5685108e7185ca9bd7ddb23049da148649f57ef649b2daab89b92869096f8e2d"
+        }
+      ],
+      "deployment": {
+        "runtime": {
+          "kind": "docker",
+          "version": 1,
+          "storage": [
+            {
+              "name": "controller-state",
+              "persistent": true
+            },
+            {
+              "name": "controller-bootstrap",
+              "persistent": true
+            },
+            {
+              "name": "controller-credentials",
+              "persistent": true
+            }
+          ],
+          "docker": {
+            "containers": [
+              {
+                "name": "controller",
+                "image": "controller",
+                "arguments": [
+                  {
+                    "literal": "-config"
+                  },
+                  {
+                    "runtime": {
+                      "kind": "config-file",
+                      "name": "/etc/glivela/controller.json"
+                    }
+                  }
+                ],
+                "credentials": {
+                  "ca": "ca_pem",
+                  "certificate": "certificate_pem",
+                  "key": "private_key_pem",
+                  "panel-access": "panel_access_json"
+                },
+                "configFiles": [
+                  {
+                    "path": "/etc/glivela/controller.json",
+                    "format": "json",
+                    "values": {
+                      "administrators": {
+                        "array": [
+                          {
+                            "config": "administrator_certificate_id"
+                          }
+                        ]
+                      },
+                      "businessKey": {
+                        "config": "business_key_path"
+                      },
+                      "ca": {
+                        "runtime": {
+                          "kind": "credential-file",
+                          "name": "ca"
+                        }
+                      },
+                      "certificate": {
+                        "runtime": {
+                          "kind": "credential-file",
+                          "name": "certificate"
+                        }
+                      },
+                      "directory": {
+                        "runtime": {
+                          "kind": "state-directory",
+                          "name": "controller-state"
+                        }
+                      },
+                      "key": {
+                        "runtime": {
+                          "kind": "credential-file",
+                          "name": "key"
+                        }
+                      },
+                      "listen": {
+                        "runtime": {
+                          "kind": "service-address",
+                          "name": "controller"
+                        }
+                      },
+                      "managementUI": {
+                        "literal": true
+                      },
+                      "mode": {
+                        "literal": "controller"
+                      },
+                      "panelAccess": {
+                        "runtime": {
+                          "kind": "credential-file",
+                          "name": "panel-access"
+                        }
+                      },
+                      "subscriptionsListen": {
+                        "config": "subscriptions_listen"
+                      }
+                    }
+                  }
+                ],
+                "mounts": [
+                  {
+                    "storage": "controller-state",
+                    "target": "/var/lib/glivela"
+                  },
+                  {
+                    "storage": "controller-bootstrap",
+                    "target": "/etc/glivela"
+                  },
+                  {
+                    "storage": "controller-credentials",
+                    "target": "/run/vastora-credentials"
+                  }
+                ],
+                "ports": [
+                  {
+                    "service": "controller"
+                  },
+                  {
+                    "service": "subscription"
+                  }
+                ],
+                "user": "65532:65532",
+                "health": {
+                  "service": "controller"
+                }
+              }
+            ]
+          }
+        },
+        "services": [
+          {
+            "name": "controller",
+            "protocol": "https",
+            "containerPort": 9443,
+            "defaultHostPort": 19443,
+            "management": true
+          },
+          {
+            "name": "subscription",
+            "protocol": "http",
+            "containerPort": 9080,
+            "defaultHostPort": 9080
+          }
+        ],
+        "homepage": {
+          "service": "controller",
+          "path": "/"
+        },
+        "settings": [
+          {
+            "key": "certificate_pem",
+            "type": "string",
+            "required": true,
+            "secret": true
+          },
+          {
+            "key": "private_key_pem",
+            "type": "string",
+            "required": true,
+            "secret": true
+          },
+          {
+            "key": "ca_pem",
+            "type": "string",
+            "required": true,
+            "secret": true
+          },
+          {
+            "key": "administrator_certificate_id",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "business_key_path",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          },
+          {
+            "key": "subscriptions_listen",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          },
+          {
+            "key": "panel_access_json",
+            "type": "string",
+            "required": true,
+            "secret": true
+          }
+        ]
+      },
+      "ui": {
+        "archive": {
+          "release": {
+            "component": "glivela-agent",
+            "version": "v0.12.0",
+            "revision": 2
+          },
+          "sha256": ""
+        },
+        "os": "linux",
+        "architecture": "amd64",
+        "members": [
+          {
+            "path": "glivela-ui.js",
+            "sha256": "852fbd6eb320d7d71b51050a83c8853e9fba23c2e8ac0b08a84dfc7f3a34c26d"
+          },
+          {
+            "path": "glivela-ui.css",
+            "sha256": "a32d109c645ccb69ef3498042f0a0823ac95da255e3906bc56581e0ddbda61af"
+          }
+        ]
+      }
+    },
+    {
+      "release": {
+        "component": "senlun",
+        "version": "v0.11.0",
+        "revision": 5
+      },
+      "kind": "container",
+      "images": [
+        {
+          "name": "senlun",
+          "reference": "ghcr.io/petauron/senlun@sha256:a8ac44961c805947848d58e626a76355e3629014f707fbfb85226dd137d549a9"
+        }
+      ],
+      "deployment": {
+        "runtime": {
+          "kind": "docker",
+          "version": 1,
+          "storage": [
+            {
+              "name": "data",
+              "persistent": true
+            }
+          ],
+          "docker": {
+            "containers": [
+              {
+                "name": "senlun",
+                "image": "senlun",
+                "arguments": [
+                  {
+                    "literal": "migrate-and-serve"
+                  }
+                ],
+                "environment": {
+                  "SENLUN_PUBLIC_URL": {
+                    "config": "public_url"
+                  },
+                  "SENLUN_TRUSTED_PROXY_IP": {
+                    "config": "trusted_proxy_ip"
+                  }
+                },
+                "mounts": [
+                  {
+                    "storage": "data",
+                    "target": "/var/lib/senlun"
+                  }
+                ],
+                "ports": [
+                  {
+                    "service": "dashboard"
+                  }
+                ],
+                "user": "65532:65532",
+                "health": {
+                  "service": "dashboard",
+                  "path": "/healthz",
+                  "timeoutSeconds": 30
+                }
+              }
+            ]
+          }
+        },
+        "services": [
+          {
+            "name": "dashboard",
+            "protocol": "http",
+            "containerPort": 8080,
+            "defaultHostPort": 18080,
+            "healthPath": "/healthz",
+            "management": true
+          }
+        ],
+        "homepage": {
+          "service": "dashboard",
+          "path": "/"
+        },
+        "settings": [
+          {
+            "key": "public_url",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "trusted_proxy_ip",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          }
+        ]
+      }
+    },
+    {
+      "release": {
+        "component": "senlun-agent",
+        "version": "v0.4.0",
+        "revision": 11
+      },
+      "kind": "application",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "senlun-agent-v0.4.0-linux-amd64.vast",
+              "role": "primary",
+              "sha256": "249513530614c590b47a535ed000dbd33dcef5de4e2097c00bff7578e25513d9",
+              "size": 2985461
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "senlun-agent-v0.4.0-linux-arm64.vast",
+              "role": "primary",
+              "sha256": "3a80f6173419d063bb69fef9c5a42687fd6f8f8827f918f1d384badb7360479b",
+              "size": 2765302
+            }
+          ]
+        }
+      ],
+      "deployment": {
+        "runtime": {
+          "kind": "native",
+          "version": 3,
+          "requiredCapabilities": [
+            "native-services",
+            "native-packages",
+            "vast-packages"
+          ],
+          "storage": [
+            {
+              "name": "agent-state",
+              "persistent": true
+            }
+          ],
+          "nativeServices": {
+            "namespace": "senlun",
+            "users": [
+              "agent"
+            ],
+            "services": [
+              {
+                "name": "agent",
+                "start": "automatic",
+                "managedUser": "agent",
+                "process": {
+                  "bundle": "senlun-agent",
+                  "executable": "senlun-agent",
+                  "environment": {
+                    "HTTPS_PROXY": {
+                      "config": "service_http_proxy"
+                    },
+                    "SENLUN_CREDENTIALS_PATH": {
+                      "runtime": {
+                        "kind": "state-directory",
+                        "name": "agent-state",
+                        "path": "agent-credentials.json"
+                      }
+                    },
+                    "SENLUN_ENROLLMENT_TOKEN_FILE": {
+                      "runtime": {
+                        "kind": "credential-file",
+                        "name": "enrollment-token"
+                      }
+                    },
+                    "SENLUN_GEOIP_PROVIDER": {
+                      "config": "geoip_provider"
+                    },
+                    "SENLUN_NODE_GROUP": {
+                      "config": "node_group"
+                    },
+                    "SENLUN_NODE_NAME": {
+                      "config": "node_name"
+                    },
+                    "SENLUN_NODE_REGION": {
+                      "config": "node_region"
+                    },
+                    "SENLUN_SERVICE_URL": {
+                      "config": "service_url"
+                    }
+                  },
+                  "credentials": {
+                    "enrollment-token": "enrollment_token"
+                  },
+                  "stateDirectories": [
+                    "agent-state"
+                  ]
+                }
+              }
+            ],
+            "package": {
+              "artifact": "senlun-agent",
+              "bundle": "senlun-agent"
+            }
+          }
+        },
+        "settings": [
+          {
+            "key": "node_region",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          },
+          {
+            "key": "geoip_provider",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": "geojs"
+          },
+          {
+            "key": "service_url",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "service_http_proxy",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          },
+          {
+            "key": "node_name",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "node_group",
+            "type": "string",
+            "required": false,
+            "secret": false,
+            "default": ""
+          },
+          {
+            "key": "enrollment_token",
+            "type": "string",
+            "required": false,
+            "secret": true
+          },
+          {
+            "key": "existing_identity",
+            "type": "string",
+            "required": false,
+            "secret": true
+          }
+        ],
+        "hostAccess": true
+      }
+    },
+    {
+      "release": {
+        "component": "glivela-agent",
+        "version": "v0.12.0",
+        "revision": 2
+      },
+      "kind": "application",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "glivela-agent-v0.12.0-linux-amd64.vast",
+              "role": "primary",
+              "sha256": "00c6c6dd9475d56ec4dc58a1fe129b63d4eb24a16c01b5169f430804a3f59e81",
+              "size": 9603153
+            }
+          ],
+          "dependencies": [
+            {
+              "release": {
+                "component": "xray",
+                "version": "v26.11.9"
+              },
+              "sha256": ""
+            },
+            {
+              "release": {
+                "component": "iperf3",
+                "version": "v3.22"
+              },
+              "sha256": ""
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "glivela-agent-v0.12.0-linux-arm64.vast",
+              "role": "primary",
+              "sha256": "e0fb6d2efffb87a3cad2eac12e00fe128e52af376cf85ec4d6b7e128486e0ec3",
+              "size": 8934989
+            }
+          ],
+          "dependencies": [
+            {
+              "release": {
+                "component": "xray",
+                "version": "v26.11.9"
+              },
+              "sha256": ""
+            },
+            {
+              "release": {
+                "component": "iperf3",
+                "version": "v3.22"
+              },
+              "sha256": ""
+            }
+          ]
+        }
+      ],
+      "deployment": {
+        "runtime": {
+          "kind": "native",
+          "version": 3,
+          "requiredCapabilities": [
+            "native-services",
+            "root",
+            "host-tcp-budget",
+            "native-packages",
+            "vast-packages"
+          ],
+          "storage": [
+            {
+              "name": "manager-state",
+              "persistent": true
+            },
+            {
+              "name": "entry-state",
+              "persistent": true
+            },
+            {
+              "name": "landing-state",
+              "persistent": true
+            }
+          ],
+          "nativeServices": {
+            "namespace": "glivela",
+            "users": [
+              "entry-xray",
+              "landing-xray"
+            ],
+            "services": [
+              {
+                "name": "node",
+                "start": "automatic",
+                "process": {
+                  "bundle": "bundle",
+                  "executable": "glivela",
+                  "arguments": [
+                    {
+                      "literal": "-config"
+                    },
+                    {
+                      "runtime": {
+                        "kind": "config-file",
+                        "name": "node.json"
+                      }
+                    }
+                  ],
+                  "configFiles": [
+                    {
+                      "path": "node.json",
+                      "format": "json",
+                      "values": {
+                        "directory": {
+                          "runtime": {
+                            "kind": "state-directory",
+                            "name": "manager-state"
+                          }
+                        },
+                        "entryNode": {
+                          "object": {
+                            "ca": {
+                              "runtime": {
+                                "kind": "credential-file",
+                                "name": "ca"
+                              }
+                            },
+                            "controller": {
+                              "config": "controller_url"
+                            },
+                            "directory": {
+                              "runtime": {
+                                "kind": "state-directory",
+                                "name": "entry-state"
+                              }
+                            },
+                            "installation": {
+                              "runtime": {
+                                "kind": "native-installation"
+                              }
+                            },
+                            "mode": {
+                              "literal": "node"
+                            },
+                            "service": {
+                              "literal": "node"
+                            },
+                            "xray": {
+                              "object": {
+                                "installation": {
+                                  "runtime": {
+                                    "kind": "native-installation"
+                                  }
+                                },
+                                "interface": {
+                                  "config": "network_interface"
+                                },
+                                "role": {
+                                  "literal": "entry"
+                                },
+                                "service": {
+                                  "literal": "entry-xray"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "installation": {
+                          "runtime": {
+                            "kind": "native-installation"
+                          }
+                        },
+                        "landingNode": {
+                          "object": {
+                            "ca": {
+                              "runtime": {
+                                "kind": "credential-file",
+                                "name": "ca"
+                              }
+                            },
+                            "controller": {
+                              "config": "controller_url"
+                            },
+                            "directory": {
+                              "runtime": {
+                                "kind": "state-directory",
+                                "name": "landing-state"
+                              }
+                            },
+                            "installation": {
+                              "runtime": {
+                                "kind": "native-installation"
+                              }
+                            },
+                            "mode": {
+                              "literal": "node"
+                            },
+                            "service": {
+                              "literal": "node"
+                            },
+                            "xray": {
+                              "object": {
+                                "installation": {
+                                  "runtime": {
+                                    "kind": "native-installation"
+                                  }
+                                },
+                                "interface": {
+                                  "config": "network_interface"
+                                },
+                                "role": {
+                                  "literal": "landing"
+                                },
+                                "service": {
+                                  "literal": "landing-xray"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "mode": {
+                          "literal": "node-host"
+                        },
+                        "service": {
+                          "literal": "node"
+                        }
+                      }
+                    }
+                  ],
+                  "credentials": {
+                    "ca": "ca_pem"
+                  },
+                  "stateDirectories": [
+                    "manager-state",
+                    "entry-state",
+                    "landing-state"
+                  ],
+                  "user": "root"
+                }
+              },
+              {
+                "name": "entry-xray",
+                "start": "manual",
+                "managedUser": "entry-xray",
+                "stateCredentials": {
+                  "configuration.json": {
+                    "storage": "entry-state",
+                    "path": "config.json"
+                  }
+                },
+                "process": {
+                  "bundle": "bundle",
+                  "executable": "xray",
+                  "arguments": [
+                    {
+                      "literal": "run"
+                    },
+                    {
+                      "literal": "-format"
+                    },
+                    {
+                      "literal": "json"
+                    },
+                    {
+                      "literal": "-config"
+                    },
+                    {
+                      "runtime": {
+                        "kind": "credential-file",
+                        "name": "configuration.json"
+                      }
+                    }
+                  ],
+                  "bindService": true
+                }
+              },
+              {
+                "name": "landing-xray",
+                "start": "manual",
+                "managedUser": "landing-xray",
+                "stateCredentials": {
+                  "configuration.json": {
+                    "storage": "landing-state",
+                    "path": "config.json"
+                  }
+                },
+                "process": {
+                  "bundle": "bundle",
+                  "executable": "xray",
+                  "arguments": [
+                    {
+                      "literal": "run"
+                    },
+                    {
+                      "literal": "-format"
+                    },
+                    {
+                      "literal": "json"
+                    },
+                    {
+                      "literal": "-config"
+                    },
+                    {
+                      "runtime": {
+                        "kind": "credential-file",
+                        "name": "configuration.json"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "package": {
+              "artifact": "glivela-agent",
+              "bundle": "bundle",
+              "dependencies": [
+                {
+                  "artifact": "xray",
+                  "version": "26.11.9",
+                  "files": [
+                    {
+                      "source": "xray",
+                      "path": "xray",
+                      "executable": true
+                    },
+                    {
+                      "source": "LICENSE.xray",
+                      "path": "LICENSE.xray"
+                    }
+                  ]
+                },
+                {
+                  "artifact": "iperf3",
+                  "version": "3.22",
+                  "files": [
+                    {
+                      "source": "iperf3",
+                      "path": "iperf3",
+                      "executable": true
+                    },
+                    {
+                      "source": "LICENSE.iperf3",
+                      "path": "LICENSE.iperf3"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "services": [
+          {
+            "name": "proxy",
+            "protocol": "tcp",
+            "proxyProtocol": "v2",
+            "containerPort": 10443,
+            "hostPortField": "backend_port"
+          }
+        ],
+        "settings": [
+          {
+            "key": "controller_url",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "network_interface",
+            "type": "string",
+            "required": true,
+            "secret": false
+          },
+          {
+            "key": "ca_pem",
+            "type": "string",
+            "required": true,
+            "secret": true
+          },
+          {
+            "key": "backend_port",
+            "type": "integer",
+            "required": false,
+            "secret": false
+          }
+        ],
+        "hostAccess": true
+      }
+    },
+    {
+      "release": {
+        "component": "iperf3",
+        "version": "v3.22"
+      },
+      "kind": "files",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "iperf3-v3.22-linux-amd64.tar.gz",
+              "role": "primary",
+              "sha256": "9c463465914cfbc9c569b0c0e0ad11cdd90b68bf159ecdd2b15332b1cac00ec7",
+              "size": 2608045
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "iperf3-v3.22-linux-arm64.tar.gz",
+              "role": "primary",
+              "sha256": "3047b2173acea4bfd35309a5f53e795e83129527984f1d4143409100399f5240",
+              "size": 2980932
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "release": {
+        "component": "xray",
+        "version": "v26.11.9"
+      },
+      "kind": "files",
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "xray-v26.11.9-linux-amd64.tar.gz",
+              "role": "primary",
+              "sha256": "b4f88d8b497398691376f49b585e8fedd513c3ed8a44daed14fc86e0e07517fe",
+              "size": 13770657
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "xray-v26.11.9-linux-arm64.tar.gz",
+              "role": "primary",
+              "sha256": "6650826a156ae9abc1653875f219df7bad97415d8b334eb25fdad9fd7a04e70e",
+              "size": 12225552
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "release": {
+        "component": "vastora-center",
+        "version": "v0.18.0"
+      },
+      "kind": "bootstrap",
+      "bootstrap": {
+        "sourceCommit": "72f837bddabe5418b2fc44d390a077c7345497e9",
+        "image": "ghcr.io/petauron/vastora-center@sha256:58c05d20ada7af3bb3f4580d7e3efa671445c0d8e84e29f927fc6ebbcf2f60e0"
+      },
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "install.sh",
+              "role": "install",
+              "sha256": "546008ab1352c2994d3d7869c8184e5d6be067f5ce8e2e80425685b9d270a05b",
+              "size": 10232
+            },
+            {
+              "name": "vastora-center-install-v0.18.0.tar.gz",
+              "role": "primary",
+              "sha256": "7b0bb55837ec21ff28837c4dd3e5498a5c5f5e6dee0e06f793671b0e3f6a9e11",
+              "size": 27809
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "install.sh",
+              "role": "install",
+              "sha256": "546008ab1352c2994d3d7869c8184e5d6be067f5ce8e2e80425685b9d270a05b",
+              "size": 10232
+            },
+            {
+              "name": "vastora-center-install-v0.18.0.tar.gz",
+              "role": "primary",
+              "sha256": "7b0bb55837ec21ff28837c4dd3e5498a5c5f5e6dee0e06f793671b0e3f6a9e11",
+              "size": 27809
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "release": {
+        "component": "vastora-agent",
+        "version": "v0.18.0"
+      },
+      "kind": "bootstrap",
+      "bootstrap": {
+        "sourceCommit": "cfe91fe83167a87c91624699207bf8f7648b3ffe"
+      },
+      "platforms": [
+        {
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "vastora-agent-v0.18.0-linux-amd64.tar.gz",
+              "role": "primary",
+              "sha256": "25f90212354efbe1752d3b26f634d90b580d8d16e06f11774d55df11a2283f4a",
+              "size": 11711289,
+              "binarySha256": "6bd84576f3dd2dac089f918ef32ff985a10975364069a300b5ca905f7d7bcd66"
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "vastora-agent-v0.18.0-linux-arm64.tar.gz",
+              "role": "primary",
+              "sha256": "e9fb5682d6e939f73498167df18faa3d7d4df1a70f168f18facce7f03edfe832",
+              "size": 10677204,
+              "binarySha256": "ff2b503f8fa80df8aeb351f8212e1504f123c9e2708cf15e0e443d30ff98eb8c"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
