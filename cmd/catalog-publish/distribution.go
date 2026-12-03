@@ -12,6 +12,34 @@ import (
 	"github.com/petauron/catalog/catalog"
 )
 
+func inspectDistribution(directory, rootPath string) error {
+	info, err := os.Lstat(directory)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("catalog-publish: invalid distribution inspect directory")
+	}
+	dirRoot, err := os.OpenRoot(directory)
+	if err != nil {
+		return errors.New("catalog-publish: invalid distribution inspect directory")
+	}
+	defer dirRoot.Close()
+	root, err := os.ReadFile(rootPath)
+	if err != nil {
+		return err
+	}
+	read := func(name string) ([]byte, error) {
+		fileInfo, err := dirRoot.Lstat(name)
+		if err != nil || !fileInfo.Mode().IsRegular() || fileInfo.Size() <= 0 || fileInfo.Size() > catalog.MaxEnvelopeBytes {
+			return nil, fmt.Errorf("catalog-publish: invalid distribution file %q", name)
+		}
+		return dirRoot.ReadFile(name)
+	}
+	snapshot, err := catalog.InspectDistributionSnapshot(root, read)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(snapshot)
+}
+
 func stageDistribution(input, source, renew, rootPath, previousPath, output string, revision uint64, keyFiles map[string]*string) error {
 	if revision == 0 || revision > (1<<53)-1 {
 		return errors.New("catalog-publish: a positive portable distribution revision is required")

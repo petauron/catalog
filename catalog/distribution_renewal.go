@@ -13,6 +13,144 @@ import (
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
 
+// DistributionSnapshotInfo describes a cryptographically verified distribution
+// snapshot read directly from storage without rejecting an expired timestamp.
+type DistributionSnapshotInfo struct {
+	TimestampVersion int64                        `json:"timestampVersion"`
+	SnapshotVersion  int64                        `json:"snapshotVersion"`
+	TargetRevision   int64                        `json:"targetRevision"`
+	TimestampExpires string                       `json:"timestampExpires"`
+	State            DistributionPublicationState `json:"state"`
+}
+
+// InspectDistributionSnapshot cryptographically verifies a distribution
+// repository directory against rootBytes without rejecting an expired timestamp,
+// allowing outage recovery via renewal or publication.
+func InspectDistributionSnapshot(rootBytes []byte, read func(string) ([]byte, error)) (DistributionSnapshotInfo, error) {
+	var empty DistributionSnapshotInfo
+	if read == nil {
+		return empty, errors.New("distribution: snapshot reader is required")
+	}
+	root, err := verifyTrustedDistributionRoot(rootBytes)
+	if err != nil {
+		return empty, err
+	}
+	rootPath := fmt.Sprintf("metadata/%d.root.json", root.Signed.Version)
+	if raw, err := read(rootPath); err != nil || !bytes.Equal(raw, rootBytes) {
+		return empty, errors.New("distribution: repository root differs from trusted root")
+	}
+	timestampBytes, err := read("metadata/timestamp.json")
+	if err != nil {
+		return empty, err
+	}
+	timestamp, err := metadata.Timestamp().FromBytes(timestampBytes)
+	if err != nil {
+		return empty, err
+	}
+	if root.VerifyDelegate("timestamp", timestamp) != nil ||
+		timestamp.Signed.Version <= 0 || timestamp.Signed.Version > maxPortableInteger ||
+		len(timestamp.Signed.Meta) != 1 || timestamp.Signed.Expires.IsZero() {
+		return empty, errors.New("distribution: invalid repository timestamp")
+	}
+	snapshotMeta := timestamp.Signed.Meta["snapshot.json"]
+	_, snapshotBytes, err := renewalRole(read, "snapshot", snapshotMeta, timestamp.Signed.Version)
+	if err != nil {
+		return empty, err
+	}
+	snapshot, err := metadata.Snapshot().FromBytes(snapshotBytes)
+	if err != nil {
+		return empty, err
+	}
+	if root.VerifyDelegate("snapshot", snapshot) != nil || snapshot.Signed.Version != snapshotMeta.Version ||
+		len(snapshot.Signed.Meta) != 1 {
+		return empty, errors.New("distribution: invalid repository snapshot")
+	}
+	targetsMeta := snapshot.Signed.Meta["targets.json"]
+	_, targetsBytes, err := renewalRole(read, "targets", targetsMeta, snapshot.Signed.Version)
+	if err != nil {
+		return empty, err
+	}
+	targets, err := metadata.Targets().FromBytes(targetsBytes)
+	if err != nil {
+		return empty, err
+	}
+	if root.VerifyDelegate("targets", targets) != nil || targets.Signed.Delegations != nil ||
+		targets.Signed.Version != targetsMeta.Version ||
+		len(targets.Signed.Targets) == 0 || len(targets.Signed.Targets) > 4096 {
+		return empty, errors.New("distribution: invalid repository targets")
+	}
+	state := DistributionPublicationState{
+		Revision:         targets.Signed.Version,
+		ImmutableTargets: make(map[string]string),
+		ChannelDigests:   make(map[string]string),
+	}
+	for name, target := range targets.Signed.Targets {
+		if target == nil || name != path.Clean(name) || !strings.HasSuffix(name, ".json") ||
+			!(strings.HasPrefix(name, "channels/") || strings.HasPrefix(name, "releases/") || strings.HasPrefix(name, "updates/")) ||
+			target.Length <= 0 || target.Length > MaxEnvelopeBytes || len(target.Hashes) != 1 || len(target.Hashes["sha256"]) != 32 {
+			return empty, errors.New("distribution: invalid target in repository snapshot")
+		}
+		hash := hex.EncodeToString(target.Hashes["sha256"])
+		nameInRepository := path.Join("targets", path.Dir(name), hash+"."+path.Base(name))
+		raw, err := read(nameInRepository)
+		if err != nil || target.VerifyLengthHashes(raw) != nil {
+			return empty, errors.New("distribution: target bytes differ from signed repository metadata")
+		}
+		if channel, ok := strings.CutPrefix(name, "channels/"); ok {
+			channelName := strings.TrimSuffix(channel, ".json")
+			if name != "channels/"+channelName+".json" || strings.Contains(channelName, "/") || channelName == "" {
+				return empty, errors.New("distribution: invalid channel target in repository snapshot")
+			}
+			state.ChannelDigests[channelName] = hash
+		} else {
+			state.ImmutableTargets[name] = hash
+		}
+	}
+	if len(state.ChannelDigests) == 0 || len(state.ImmutableTargets) == 0 {
+		return empty, errors.New("distribution: repository snapshot is missing channels or immutable targets")
+	}
+	return DistributionSnapshotInfo{
+		TimestampVersion: timestamp.Signed.Version,
+		SnapshotVersion:  snapshot.Signed.Version,
+		TargetRevision:   targets.Signed.Version,
+		TimestampExpires: timestamp.Signed.Expires.UTC().Format(time.RFC3339),
+		State:            state,
+	}, nil
+}
+
+func verifyTrustedDistributionRoot(rootBytes []byte) (*metadata.Metadata[metadata.RootType], error) {
+	root, err := metadata.Root().FromBytes(rootBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := root.VerifyDelegate("root", root); err != nil {
+		return nil, err
+	}
+	if !root.Signed.ConsistentSnapshot || root.Signed.Version <= 0 || root.Signed.Version > maxPortableInteger {
+		return nil, errors.New("distribution: inspection requires a consistent-snapshot root")
+	}
+	rootRole, ok := root.Signed.Roles["root"]
+	if !ok || rootRole == nil {
+		return nil, errors.New("distribution: root is missing root authorization")
+	}
+	rootKeys := make(map[string]bool, len(rootRole.KeyIDs))
+	for _, key := range rootRole.KeyIDs {
+		rootKeys[key] = true
+	}
+	for _, role := range []string{"targets", "snapshot", "timestamp"} {
+		entry, ok := root.Signed.Roles[role]
+		if !ok || entry == nil {
+			return nil, fmt.Errorf("distribution: root is missing %s authorization", role)
+		}
+		for _, key := range entry.KeyIDs {
+			if rootKeys[key] {
+				return nil, errors.New("distribution: publication keys must be separate from root keys")
+			}
+		}
+	}
+	return root, nil
+}
+
 // BuildDistributionRenewal preserves the exact published target documents.
 // Normally only the timestamp changes. Snapshot and targets metadata are
 // renewed before the timestamp would outlive them.

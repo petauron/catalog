@@ -15,7 +15,7 @@ targets/updates/omim/<sha256>.v1.2.3.tauri.json
 
 ## Targets
 
-A channel has a `name` and a `releases` array. Each release reference has a `release` identity and the SHA-256 of its exact target bytes. A release identity consists of `component`, `version`, and optional `revision`. The logical target is `releases/<component>/<version>.json`. If there is a nonzero package revision, append `_r<revision>` before `.json`. The physical filename is hash-prefixed by TUF. An unpublished identity can be corrected. A published identity remains immutable in the protected publication ledger, even after all active channels stop referencing it.
+A channel has a `name` and a `releases` array. Each release reference has a `release` identity and the SHA-256 of its exact target bytes. A release identity consists of `component`, `version`, and optional `revision`. The logical target is `releases/<component>/<version>.json`. If there is a nonzero package revision, append `_r<revision>` before `.json`. The physical filename is hash-prefixed by TUF. An unpublished identity can be corrected. A published identity remains immutable across active snapshots verified against the trusted root.
 
 Managed applications have a signed channel presentation and an immutable deployment recipe. The presentation contains localized names, descriptions and setting labels. The release contains runtime configuration, service entry points, input constraints and artifact references. The reader projects the release onto the typed runtime API after checking that its dependencies and configuration match.
 
@@ -29,7 +29,7 @@ Vastora program installer targets bind the source commit. Agent targets include 
 
 Use `catalog-pack --input <archive> --sha256 <source-sha256> --output <file.vast> --component <component> --version <version> --revision <package-revision> --arch <architecture>` to produce a deterministic primary package from a verified source archive. It embeds the release identity, platform and signed file inventory. The package SHA-256 always comes from the output bytes.
 
-The protected publication job reads `catalog/distribution.json` from the reviewed main commit using `catalog-publish --distribution-source <file>`. The compiler fills the exact hashes in signed release, channel and updater references. For a directly authored directory of logical target JSON files, use `--distribution-input <directory>`. The publisher uses the approved root, role signers, revision and protected previous publication state. It writes a staging repository and `publication-state.json` for the protected ledger. Verify the TUF metadata and release graph with `catalog-verify --distribution --directory <staged> --root <root> --channel stable --revision <revision> --sha256 <channel-target-sha256>`. Use `--origin <https-origin>` in place of `--directory` for network verification.
+The protected publication job reads `catalog/distribution.json` from the reviewed main commit using `catalog-publish --distribution-source <file>`. The compiler fills the exact hashes in signed release, channel and updater references. For a directly authored directory of logical target JSON files, use `--distribution-input <directory>`. Before signing, the publisher fetches the live R2 TUF state and cryptographically verifies every signature and target digest against the trusted repo root (`catalog/trust/2.root.json`) via `catalog-publish --distribution-inspect <dir> --root <root>`. It advances the publication revision monotonically (`timestampVersion + 1`), uses the approved root and role signers, and writes a staging repository. Verify the TUF metadata and release graph with `catalog-verify --distribution --directory <staged> --root <root> --channel stable --revision <revision> --sha256 <channel-target-sha256>`. Use `--origin <https-origin>` in place of `--directory` for network verification.
 
 For the initial transfer, collect the reviewed release inputs from the
 successful product staging jobs. Pass OMIM and Camoufox source files as
@@ -81,59 +81,44 @@ empty. The workflow copies the original Windows ZIP, verifies the public
 digest object and prints a `buildInputs` reference for retention. The active
 alpha release is selected separately.
 
-Each product can stage an immutable file with `node scripts/upload-distribution-r2.mjs --blob <file> --sha256 <digest> --bucket <bucket> --endpoint <endpoint>`. The publication uploader verifies the signed graph and all required blobs. It accepts files from the local staging directory or reads back already staged objects directly from R2. The protected job stores the exact signed files in its separate `distribution-rN` release ledger before writing the immutable targets and metadata. It activates `metadata/timestamp.json` last using the observed previous ETag or an explicit bootstrap, then verifies every approved channel through the public origin.
+Each product can stage an immutable file with `node scripts/upload-distribution-r2.mjs --blob <file> --sha256 <digest> --bucket <bucket> --endpoint <endpoint>`. The publication uploader verifies the signed graph and all required blobs. It accepts files from the local staging directory or reads back already staged objects directly from R2. The protected job verifies the live R2 repository directly against `catalog/trust/2.root.json` (requiring only `contents: read` and `actions: read` GitHub workflow permissions, with no GitHub Release ledger tags), writes immutable targets and metadata with `If-None-Match: *`, activates `metadata/timestamp.json` last using the observed previous ETag (`If-Match`) or an explicit bootstrap, and then verifies every approved channel through the public origin.
 
 Official publication requires stable Center and Agent installer records for
-Linux amd64 and arm64. The protected job verifies these records before saving
-the release ledger. Before switching the timestamp, it checks that the Center
+Linux amd64 and arm64. The protected job verifies these records before
+activating the distribution. Before switching the timestamp, it checks that the Center
 script read back from storage pins the signed archive URL, archive digest and
 image. Scheduled renewal carries forward the exact verified installer targets.
 
-## Retention preview
+## Unreferenced object summary
 
-`node scripts/collect-distribution-retention.mjs <new-evidence-directory>`
-uses the authorized R2 list/read credentials and the authenticated GitHub
-release inventory. It records the exact active timestamp and its finalized
-ledger, the full paginated digest-object inventory and immutable historical
-release targets. It rejects a timestamp change during collection. Keep the
-evidence directory with the application and recovery reference inventories.
-
-`catalog-retention` consumes the captured `distribution-publication.json`,
-its `--ledger-sha256` and active `--timestamp-sha256` from
-`collection.json`, the independent `--root`, the captured `--history`
-directory and `--inventory inventory.json`. Pass a reviewed `--references`
-file obtained from installed applications, outstanding tasks, usable recovery
-points, pending publications and active build locks. It contains objects named
-`installed`, `inFlight`, `recovery`, `pendingPublication` and `buildInputs`. Each contains arrays
-`releases` (exact release identities) and `blobSHA256` (explicit digests).
-Use empty arrays only for a source checked to be empty.
-
-The preview authenticates every active channel and keeps the newest package
-revision for each of the last ten version tags per product. It also keeps
-the exact observed references and follows their dependencies and packaged UI
-archives. A directly referenced digest protects the release closure that uses
-it. Objects with no signed history stay held for investigation. The output
-lists review candidates with exact key, size, ETag and last-modified time.
-A missing protected object sets `reviewBlocked`. The preview only reads
-digest objects and their supporting metadata.
+After activation and public readback succeed, `scripts/publish-distribution.mjs`
+performs a read-only paginated R2 inventory scan (`list-objects-v2`) and compares
+the bucket contents against the newly activated signed closure (root, timestamp,
+snapshot, targets, staged `targets/*`, and verified `blobs/sha256/*`). It prints
+a concise summary of the active object count and unreferenced object count and
+bytes without deleting anything automatically.
 
 ## Renewal and recovery
 
-Dispatch `Publish official distribution` with `mode=publish`, the next
-publication revision and the reviewed source hash to publish new content.
-The workflow requires `CATALOG_DISTRIBUTION_ENABLED` and
-`CATALOG_AUTOPUBLISH_DISABLED`. When
+Dispatch `Publish official distribution` from protected `main` with only
+`mode=publish` or `mode=renew`. The workflow runs with minimal GitHub
+permissions (`contents: read` and `actions: read`) and requires
+`CATALOG_DISTRIBUTION_ENABLED` and `CATALOG_AUTOPUBLISH_DISABLED`. The next
+publication revision auto-increments monotonically from the cryptographically
+verified live R2 timestamp version (`timestampVersion + 1`), with no manual
+revision, source-hash, or supersession inputs. When
 `CATALOG_DISTRIBUTION_RENEWAL_ENABLED` is enabled, the same serialized
-workflow checks freshness every six hours. For a manual freshness check,
-dispatch `mode=renew` with the publication inputs empty.
+workflow checks freshness every six hours.
 
-Renewal starts when at most 12 hours remain on the 24-hour timestamp. It
-authenticates the latest published ledger and requires its exact live pointer.
-Channel, release and updater target bytes stay identical, and package blobs
-are reused. Renewal signs a new timestamp and extends snapshot and targets
-metadata only when they are nearing expiration. The ledger revision tracks the
-timestamp version. The client-visible targets revision can remain the same
-across renewals. Activation uses the previous pointer's ETag, then verifies the
-exact public timestamp and signed channels. A draft renewal can resume its
-original signed bytes. An expired pending revision needs explicit
-supersession through `mode=publish` with a higher approved revision.
+Renewal starts when at most 12 hours remain on the 24-hour timestamp (exiting
+cleanly when more than 12 hours remain). It cryptographically verifies the live
+R2 repository against `catalog/trust/2.root.json` via
+`catalog-publish --distribution-inspect`, preserving exact published channel,
+release, and updater target bytes while reusing package blobs. Renewal signs a
+new timestamp and extends snapshot and targets metadata only when they are
+nearing expiration; the client-visible targets revision can remain unchanged
+across timestamp-only renewals. Activation uses the previous pointer's ETag
+(`If-Match`), then verifies the exact public timestamp and signed channels.
+Because `--distribution-inspect` verifies all TUF signatures and target digests
+without rejecting an already-expired timestamp, outage recovery via either
+`mode=renew` or `mode=publish` works directly against the live R2 state.

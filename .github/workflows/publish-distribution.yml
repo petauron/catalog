@@ -9,18 +9,6 @@ on:
         type: choice
         options: [publish, renew]
         default: publish
-      revision:
-        description: Reviewed new TUF publication revision
-        type: string
-        required: false
-      source_sha256:
-        description: SHA-256 of catalog/distribution.json at the reviewed main commit
-        type: string
-        required: false
-      supersede_revision:
-        description: Exact pending revision explicitly approved for supersession
-        type: string
-        required: false
 permissions:
   contents: read
 concurrency:
@@ -40,7 +28,7 @@ jobs:
     environment: catalog-signing
     permissions:
       actions: read
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +44,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DISTRIBUTION_MODE: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
-          DISTRIBUTION_SOURCE_SHA256: ${{ inputs.source_sha256 }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.protected' | grep -qx true
@@ -68,24 +55,18 @@ jobs:
                 .path == ".github/workflows/ci.yml" and .event == "push")]
               | sort_by(.run_number) | last | .status == "completed" and .conclusion == "success"' >/dev/null
           if [[ "$DISTRIBUTION_MODE" == publish ]]; then
-            [[ "$DISTRIBUTION_SOURCE_SHA256" =~ ^[a-f0-9]{64}$ ]]
             git ls-files --error-unmatch catalog/distribution.json >/dev/null
-            printf '%s  %s\n' "$DISTRIBUTION_SOURCE_SHA256" catalog/distribution.json | sha256sum --check --status
           fi
           npm ci --ignore-scripts
           go build -o "$RUNNER_TEMP/catalog-publish" ./cmd/catalog-publish
           go build -o "$RUNNER_TEMP/catalog-verify" ./cmd/catalog-verify
-      - name: Sign exact files, verify the durable ledger and activate the distribution
+      - name: Verify live R2 state, sign and activate the distribution
         env:
-          GH_TOKEN: ${{ github.token }}
           CATALOG_SIGNERS: ${{ secrets.CATALOG_SIGNERS }}
           CATALOG_KEY_DIRECTORY: ${{ runner.temp }}/distribution-signers
           CATALOG_DISTRIBUTION_ENABLED: ${{ vars.CATALOG_DISTRIBUTION_ENABLED }}
           CATALOG_AUTOPUBLISH_DISABLED: ${{ vars.CATALOG_AUTOPUBLISH_DISABLED }}
           DISTRIBUTION_MODE: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
-          DISTRIBUTION_REVISION: ${{ inputs.revision }}
-          DISTRIBUTION_SUPERSEDE_REVISION: ${{ inputs.supersede_revision }}
-          DISTRIBUTION_SOURCE_SHA256: ${{ inputs.source_sha256 }}
           DISTRIBUTION_PUBLISHER: ${{ runner.temp }}/catalog-publish
           DISTRIBUTION_VERIFY: ${{ runner.temp }}/catalog-verify
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
