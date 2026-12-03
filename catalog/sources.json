@@ -76,6 +76,18 @@
       "artifactApps": ["daylight"],
       "artifactName": "site",
       "archivePrefix": "daylight"
+    },
+    "sites": {
+      "repository": "petauron/sites",
+      "workflow": ".github/workflows/release.yml",
+      "publishJob": "publish",
+      "branch": "main",
+      "autoPublish": {
+        "enabled": true
+      },
+      "artifactApps": ["sites"],
+      "artifactName": "sites",
+      "archivePrefix": "sites"
     }
   }
 }

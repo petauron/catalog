@@ -63,6 +63,14 @@ export async function readDaylightStaticMirror(version, digest, size, fetcher = 
   const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official daylight mirror");
   return { url, bytes };
 }
+export async function readSitesStaticMirror(version, digest, size, fetcher = fetch) {
+  if (!versionPattern.test(version)) {
+    throw new Error("Invalid Sites static distribution identity");
+  }
+  const url = `https://downloads.petauron.com/releases/sites/v${version}/sites-v${version}.tar.gz`;
+  const bytes = await verifyMirrorURL(url, digest, size, fetcher, "Official sites mirror");
+  return { url, bytes };
+}
 export function uploadNativeMirror({directory,bucket,endpoint,expectedProduct},run=execFileSync){
  if(!directory||!lstatSync(directory).isDirectory()||lstatSync(directory).isSymbolicLink()||!/^[a-z0-9][a-z0-9.-]+$/.test(bucket??'')||!/^https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(endpoint??''))throw Error('Invalid native mirror destination');
  const planFile=path.join(directory,'mirror.json');if(lstatSync(planFile).isSymbolicLink()||lstatSync(planFile).size>8192)throw Error('Invalid mirror plan');
