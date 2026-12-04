@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -19,8 +18,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/petauron/catalog/platform"
 )
 
 const MaxArtifactBytes int64 = 512 << 20
@@ -222,62 +219,6 @@ func verifyELFPlatform(value *elf.File, architecture string) error {
 	expected := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}[architecture]
 	if expected == elf.EM_NONE || value.Machine != expected || value.Class != elf.ELFCLASS64 || value.Data != elf.ELFDATA2LSB || (value.Type != elf.ET_EXEC && value.Type != elf.ET_DYN) {
 		return errors.New("catalog: native artifact platform mismatch")
-	}
-	return nil
-}
-
-// VerifyNativeArtifact verifies a public asset's complete digest and declared
-// executable architecture. It has no signing, installation, or execution side effects.
-func VerifyNativeArtifact(ctx context.Context, app AppManifest, artifact Artifact) error {
-	return VerifyNativeArtifactWithClient(ctx, nil, app, artifact)
-}
-
-// VerifyNativeArtifactWithClient behaves like VerifyNativeArtifact while allowing
-// callers to supply a bounded HTTP client (for example, scoped api.github.com
-// read-only authentication).
-func VerifyNativeArtifactWithClient(ctx context.Context, client *http.Client, app AppManifest, artifact Artifact) error {
-	if err := ValidateApp(app); err != nil {
-		return err
-	}
-	declared := false
-	for _, candidate := range app.Artifacts {
-		if candidate == artifact {
-			declared = true
-		}
-	}
-	if !declared {
-		return errors.New("catalog: undeclared artifact")
-	}
-	if app.Runtime.Kind == "native" && app.Runtime.Version == NativePackageVersion {
-		target := platform.Target{OS: artifact.OperatingSystem, Architecture: artifact.Architecture}
-		_, err := AssembleNativePackage(app, target, func(part Artifact) ([]byte, error) {
-			return DownloadArtifact(ctx, client, part)
-		})
-		return err
-	}
-	files, err := NativeArtifactFiles(app, artifact.Name)
-	if err != nil {
-		return err
-	}
-	raw, err := DownloadArtifact(ctx, client, artifact)
-	if err != nil {
-		return err
-	}
-	directory, err := os.MkdirTemp("", "catalog-artifact-verification-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(directory)
-	_, err = ExtractArtifact(bytes.NewReader(raw), filepath.Join(directory, "files"), artifact, files)
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		if file.Executable {
-			if err := VerifyELF(filepath.Join(directory, "files", file.Path), artifact.Architecture); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }

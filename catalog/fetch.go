@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-const MaxEnvelopeBytes int64 = 5 << 20
-
 type FetchConfig struct {
 	URL          string
 	PublicKey    ed25519.PublicKey

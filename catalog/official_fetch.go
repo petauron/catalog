@@ -36,15 +36,6 @@ type OfficialTrustCheckpoint struct {
 	ObservedAt time.Time
 }
 
-type officialTransport struct {
-	ctx  context.Context
-	base http.RoundTripper
-}
-
-func (t officialTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return t.base.RoundTrip(r.Clone(t.ctx))
-}
-
 // FetchOfficial uses an isolated disposable TUF cache. No accepted state is
 // mutated on failure. The caller must atomically persist the returned state.
 func FetchOfficial(ctx context.Context, origin, channel string, bootstrapRoot []byte, previous OfficialFetchState) (OfficialFetchResult, error) {

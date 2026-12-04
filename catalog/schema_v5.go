@@ -114,13 +114,6 @@ func CompileDirectoryV5(source Catalog) (DirectoryV5, error) {
 	return directory, nil
 }
 
-// ParseDirectoryV5 validates the wire format and resolves stable to the typed
-// recipes used by the existing validation and artifact tooling.
-func ParseDirectoryV5(payload []byte) ([]AppManifest, error) {
-	value, err := parseCatalogV5(payload)
-	return value.Apps, err
-}
-
 func parseCatalogV5(payload []byte) (Catalog, error) {
 	if int64(len(payload)) > MaxEnvelopeBytes {
 		return Catalog{}, errors.New("catalog: v5 payload exceeds size limits")

@@ -461,12 +461,12 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal v5: %v", err)
 	}
-	apps, err := ParseDirectoryV5(v5Bytes)
+	parsedV5, err := parseCatalogV5(v5Bytes)
 	if err != nil {
-		t.Fatalf("ParseDirectoryV5 with options: %v", err)
+		t.Fatalf("parseCatalogV5 with options: %v", err)
 	}
-	if len(apps) != 1 || len(apps[0].Config[1].Options) != 2 || apps[0].Config[1].Options[1].Value != "botanical-press" {
-		t.Fatalf("options did not round-trip through DirectoryV5: %+v", apps[0].Config[1].Options)
+	if len(parsedV5.Apps) != 1 || len(parsedV5.Apps[0].Config[1].Options) != 2 || parsedV5.Apps[0].Config[1].Options[1].Value != "botanical-press" {
+		t.Fatalf("options did not round-trip through DirectoryV5: %+v", parsedV5.Apps[0].Config[1].Options)
 	}
 
 	// Empty options array in JSON must be rejected in both v4 and v5.
@@ -475,8 +475,8 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 		t.Fatal("ParseCatalog accepted empty options array")
 	}
 	emptyV5 := strings.Replace(string(v5Bytes), `"options":[{"value":"sugar-glider","label":{"en":"Sugar Glider Club","zh-CN":"蜜袋鼯俱乐部"}},{"value":"botanical-press","label":{"en":"Botanical Press","zh-CN":"植物志馆"}}]`, `"options":[]`, 1)
-	if _, err := ParseDirectoryV5([]byte(emptyV5)); err == nil {
-		t.Fatal("ParseDirectoryV5 accepted empty options array")
+	if _, err := parseCatalogV5([]byte(emptyV5)); err == nil {
+		t.Fatal("parseCatalogV5 accepted empty options array")
 	}
 
 	// Negative validation cases.
@@ -488,25 +488,25 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 			name: "non-string field",
 			field: ConfigField{
 				Key: "count", Type: "integer",
-				Label: LocalizedText{English: "Count", SimplifiedChinese: "数量"},
+				Label:       LocalizedText{English: "Count", SimplifiedChinese: "数量"},
 				Description: LocalizedText{English: "Count", SimplifiedChinese: "数量"},
-				Options: []ConfigOption{{Value: "1", Label: LocalizedText{English: "One", SimplifiedChinese: "一"}}},
+				Options:     []ConfigOption{{Value: "1", Label: LocalizedText{English: "One", SimplifiedChinese: "一"}}},
 			},
 		},
 		{
 			name: "secret field",
 			field: ConfigField{
 				Key: "token", Type: "string", Secret: true,
-				Label: LocalizedText{English: "Token", SimplifiedChinese: "令牌"},
+				Label:       LocalizedText{English: "Token", SimplifiedChinese: "令牌"},
 				Description: LocalizedText{English: "Token", SimplifiedChinese: "令牌"},
-				Options: []ConfigOption{{Value: "a", Label: LocalizedText{English: "A", SimplifiedChinese: "A"}}},
+				Options:     []ConfigOption{{Value: "a", Label: LocalizedText{English: "A", SimplifiedChinese: "A"}}},
 			},
 		},
 		{
 			name: "duplicate values",
 			field: ConfigField{
 				Key: "theme", Type: "string",
-				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Label:       LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
 				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
 				Options: []ConfigOption{
 					{Value: "a", Label: LocalizedText{English: "A", SimplifiedChinese: "A"}},
@@ -518,27 +518,27 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 			name: "default not in options",
 			field: ConfigField{
 				Key: "theme", Type: "string", Default: &rawDefault,
-				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Label:       LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
 				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
-				Options: []ConfigOption{{Value: "other", Label: LocalizedText{English: "Other", SimplifiedChinese: "其他"}}},
+				Options:     []ConfigOption{{Value: "other", Label: LocalizedText{English: "Other", SimplifiedChinese: "其他"}}},
 			},
 		},
 		{
 			name: "control character in value",
 			field: ConfigField{
 				Key: "theme", Type: "string",
-				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Label:       LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
 				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
-				Options: []ConfigOption{{Value: "bad\nvalue", Label: LocalizedText{English: "Bad", SimplifiedChinese: "坏"}}},
+				Options:     []ConfigOption{{Value: "bad\nvalue", Label: LocalizedText{English: "Bad", SimplifiedChinese: "坏"}}},
 			},
 		},
 		{
 			name: "missing localized label",
 			field: ConfigField{
 				Key: "theme", Type: "string",
-				Label: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
+				Label:       LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
 				Description: LocalizedText{English: "Theme", SimplifiedChinese: "主题"},
-				Options: []ConfigOption{{Value: "good", Label: LocalizedText{English: "Good", SimplifiedChinese: ""}}},
+				Options:     []ConfigOption{{Value: "good", Label: LocalizedText{English: "Good", SimplifiedChinese: ""}}},
 			},
 		},
 	}

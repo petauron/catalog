@@ -11,15 +11,6 @@ import (
 
 const OfficialSourceIdentity = "vastora-official"
 
-// OfficialLongLivedExpiry is the reviewed publication policy. TUF metadata
-// requires an expiry field, but routine releases do not require time-based
-// re-signing. A fresh client cannot detect an indefinitely frozen mirror.
-const OfficialLongLivedExpiry = "9999-12-31T23:59:59Z"
-
-// Distribution location is not a trust anchor: independent TUF verification
-// remains mandatory even when using the project's default download origin.
-const OfficialOrigin = "https://downloads.petauron.com/catalog/vastora/stable/"
-
 // OfficialTarget is a TUF target, not a self-authenticating signature envelope.
 // Callers must verify its exact bytes against trusted TUF metadata first.
 type OfficialTarget struct {
@@ -43,41 +34,8 @@ type OfficialAcceptance struct {
 }
 
 func ValidateOfficialTarget(raw []byte, channel string, previous OfficialAcceptance, now time.Time) (Catalog, OfficialAcceptance, error) {
-	return validateOfficialTargetWith(raw, channel, previous, now, func(payload []byte) (Catalog, error) {
-		value, err := ParseOfficialCatalog(payload)
-		if err == nil && value.SchemaVersion == SchemaVersionV5 && channel != "stable" {
-			return Catalog{}, errors.New("catalog: official target and directory channels differ")
-		}
-		return value, err
-	})
-}
-
-// ParseOfficialCatalog reads the payload of an already authenticated TUF
-// target. Its result is a recipe view with the original wire schema number.
-// Custom signed envelopes continue to use ParseCatalog.
-func ParseOfficialCatalog(payload []byte) (Catalog, error) {
-	var header struct {
-		SchemaVersion int `json:"schemaVersion"`
-	}
-	if err := json.Unmarshal(payload, &header); err != nil {
-		return Catalog{}, fmt.Errorf("catalog: decode official payload: %w", err)
-	}
-	if header.SchemaVersion == SchemaVersionV5 {
-		return parseCatalogV5(payload)
-	}
-	return ParseCatalog(payload)
-}
-
-// ValidateLegacyOfficialTarget is used only by the schema 3 compatibility
-// publisher; the current runtime never installs from this legacy value.
-func ValidateLegacyOfficialTarget(raw []byte, channel string, previous OfficialAcceptance, now time.Time) (LegacyCatalog, OfficialAcceptance, error) {
-	return validateOfficialTargetWith(raw, channel, previous, now, ParseLegacyCatalog)
-}
-
-func validateOfficialTargetWith[T any](raw []byte, channel string, previous OfficialAcceptance, now time.Time, parse func([]byte) (T, error)) (T, OfficialAcceptance, error) {
-	reject := func(message string) (T, OfficialAcceptance, error) {
-		var zero T
-		return zero, OfficialAcceptance{}, errors.New("catalog: " + message)
+	reject := func(message string) (Catalog, OfficialAcceptance, error) {
+		return Catalog{}, OfficialAcceptance{}, errors.New("catalog: " + message)
 	}
 	if len(raw) == 0 || int64(len(raw)) > MaxEnvelopeBytes {
 		return reject("official target exceeds size limits")
@@ -103,10 +61,28 @@ func validateOfficialTargetWith[T any](raw []byte, channel string, previous Offi
 	if target.Revision == previous.Revision && digest != previous.SHA256 {
 		return reject("official target revision content changed")
 	}
-	value, err := parse(target.Catalog)
+	value, err := ParseOfficialCatalog(target.Catalog)
 	if err != nil {
-		var zero T
-		return zero, OfficialAcceptance{}, err
+		return Catalog{}, OfficialAcceptance{}, err
+	}
+	if value.SchemaVersion == SchemaVersionV5 && channel != "stable" {
+		return Catalog{}, OfficialAcceptance{}, errors.New("catalog: official target and directory channels differ")
 	}
 	return value, OfficialAcceptance{Channel: channel, Revision: target.Revision, SHA256: digest, ObservedAt: now.UTC(), ExpiresAt: target.ExpiresAt.UTC()}, nil
+}
+
+// ParseOfficialCatalog reads the payload of an already authenticated TUF
+// target. Its result is a recipe view with the original wire schema number.
+// Custom signed envelopes continue to use ParseCatalog.
+func ParseOfficialCatalog(payload []byte) (Catalog, error) {
+	var header struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(payload, &header); err != nil {
+		return Catalog{}, fmt.Errorf("catalog: decode official payload: %w", err)
+	}
+	if header.SchemaVersion == SchemaVersionV5 {
+		return parseCatalogV5(payload)
+	}
+	return ParseCatalog(payload)
 }

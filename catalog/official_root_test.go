@@ -45,7 +45,8 @@ func TestReviewedLongLivedRootIsAuthorizedAndValidDecadesLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, err := metadata.Root().FromBytes(raw)
-	if err != nil || root.Signed.Version != 2 || root.Signed.Expires.Format(time.RFC3339) != OfficialLongLivedExpiry {
+	const reviewedLongLivedExpiry = "9999-12-31T23:59:59Z"
+	if err != nil || root.Signed.Version != 2 || root.Signed.Expires.Format(time.RFC3339) != reviewedLongLivedExpiry {
 		t.Fatalf("reviewed long-lived root is invalid: %v", err)
 	}
 }
