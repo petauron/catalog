@@ -3,7 +3,6 @@ package catalog
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -163,32 +162,10 @@ func TestStructuredConfigurationRendersWithoutTemplates(t *testing.T) {
 	}
 }
 
-func TestManifestRecipeRevisionAndLegacyHistory(t *testing.T) {
-	app := validCatalog().Apps[0]
-	legacy := OfficialManifestHistory{app.ID: {app.Version: strings.Repeat("b", 64)}}
-	imported, err := ImportLegacyManifestHistory(legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if imported[app.ID][PackageHistoryKey(app.Version, 0)] != strings.Repeat("b", 64) || legacy[app.ID][app.Version] == "" {
-		t.Fatal("legacy digest changed or input mutated")
-	}
+func TestManifestRecipeRevisionValidation(t *testing.T) {
 	value := validCatalog()
-	first, err := ExtendOfficialManifestHistory(imported, value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	value.Apps[0].Description.English = "recipe changed"
-	if _, err := ExtendOfficialManifestHistory(first, value); err == nil {
-		t.Fatal("immutable published revision changed")
-	}
-	value.Apps[0].PackageRevision++
-	next, err := ExtendOfficialManifestHistory(first, value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(next[app.ID]) != 3 {
-		t.Fatal("historical revisions were lost")
+	if got := PackageHistoryKey(value.Apps[0].Version, value.Apps[0].PackageRevision); got != value.Apps[0].Version+"#1" {
+		t.Fatalf("unexpected package history key: %q", got)
 	}
 	value.Apps[0].PackageRevision = 0
 	if err := ValidateCatalog(value); err == nil {

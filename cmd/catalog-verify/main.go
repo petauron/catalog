@@ -1,4 +1,4 @@
-// catalog-verify verifies a published repository from an independent trust root.
+// catalog-verify verifies a published distribution repository from an independent trust root.
 package main
 
 import (
@@ -25,19 +25,22 @@ func run(args []string) error {
 	f := flag.NewFlagSet("catalog-verify", flag.ContinueOnError)
 	origin := f.String("origin", "", "published TUF metadata HTTPS URL")
 	directory := f.String("directory", "", "staged repository to verify without network access (instead of origin)")
-	distribution := f.Bool("distribution", false, "verify a content-addressed distribution")
+	distribution := f.Bool("distribution", true, "verify a content-addressed distribution")
 	vastoraInstallers := f.Bool("require-vastora-installers", false, "require stable Center and Agent installer records")
 	rootPath := f.String("root", "", "independently trusted root JSON")
 	channel := f.String("channel", "stable", "expected channel")
 	revision := f.Uint64("revision", 0, "exact expected published revision")
-	hash := f.String("sha256", "", "expected catalog target SHA256 from protected publication ledger")
+	hash := f.String("sha256", "", "expected SHA-256 of the signed channel target")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
 	if f.NArg() != 0 || *rootPath == "" || (*origin == "") == (*directory == "") || *revision == 0 || *hash == "" {
 		return errors.New("catalog-verify: exactly one of origin/directory, root, revision and sha256 are required")
 	}
-	if *vastoraInstallers && (!*distribution || *channel != "stable") {
+	if !*distribution {
+		return errors.New("catalog-verify: only content-addressed distribution verification is supported")
+	}
+	if *vastoraInstallers && *channel != "stable" {
 		return errors.New("catalog-verify: Vastora installers require the stable distribution")
 	}
 	root, err := os.ReadFile(*rootPath)
@@ -46,53 +49,38 @@ func run(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if *distribution {
-		var result catalog.DistributionVerification
-		if *directory != "" {
-			result, err = catalog.VerifyDistributionRepository(ctx, *directory, *channel, root)
-		} else {
-			var fetched catalog.DistributionFetchResult
-			fetched, _, err = catalog.FetchDistribution(ctx, *origin, *channel, root, catalog.DistributionFetchState{})
-			result = fetched.DistributionVerification
-		}
-		if err != nil {
-			return err
-		}
-		if uint64(result.Revision) != *revision || result.ChannelSHA256 != *hash {
-			return errors.New("catalog-verify: distribution revision or channel hash does not match the approved release")
-		}
-		blobs, err := result.Index.Blobs()
-		if err != nil {
-			return err
-		}
-		output := map[string]any{
-			"channel":  result.Index.Channel.Name,
-			"revision": result.Revision,
-			"sha256":   result.ChannelSHA256,
-			"blobs":    blobs,
-		}
-		if *vastoraInstallers {
-			installer, err := verifyVastoraInstallers(result.Index)
-			if err != nil {
-				return err
-			}
-			output["centerInstaller"] = installer
-		}
-		return json.NewEncoder(os.Stdout).Encode(output)
-	}
-	var result catalog.OfficialFetchResult
+	var result catalog.DistributionVerification
 	if *directory != "" {
-		result, err = catalog.VerifyOfficialRepository(ctx, *directory, *channel, root)
+		result, err = catalog.VerifyDistributionRepository(ctx, *directory, *channel, root)
 	} else {
-		result, err = catalog.FetchOfficial(ctx, *origin, *channel, root, catalog.OfficialFetchState{})
+		var fetched catalog.DistributionFetchResult
+		fetched, _, err = catalog.FetchDistribution(ctx, *origin, *channel, root, catalog.DistributionFetchState{})
+		result = fetched.DistributionVerification
 	}
 	if err != nil {
 		return err
 	}
-	if result.State.Acceptance.Revision != *revision || result.State.Acceptance.SHA256 != *hash {
-		return errors.New("catalog-verify: published revision or target hash does not match the approved release")
+	if uint64(result.Revision) != *revision || result.ChannelSHA256 != *hash {
+		return errors.New("catalog-verify: distribution revision or channel hash does not match the approved release")
 	}
-	return json.NewEncoder(os.Stdout).Encode(result.State.Acceptance)
+	blobs, err := result.Index.Blobs()
+	if err != nil {
+		return err
+	}
+	output := map[string]any{
+		"channel":  result.Index.Channel.Name,
+		"revision": result.Revision,
+		"sha256":   result.ChannelSHA256,
+		"blobs":    blobs,
+	}
+	if *vastoraInstallers {
+		installer, err := verifyVastoraInstallers(result.Index)
+		if err != nil {
+			return err
+		}
+		output["centerInstaller"] = installer
+	}
+	return json.NewEncoder(os.Stdout).Encode(output)
 }
 
 type centerInstallerPins struct {

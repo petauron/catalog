@@ -12,7 +12,6 @@ import (
 	"math/big"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -23,6 +22,8 @@ import (
 )
 
 const SchemaVersion = 4
+
+const MaxEnvelopeBytes int64 = 5 << 20
 
 const maxPortableInteger int64 = 9_007_199_254_740_991
 
@@ -698,14 +699,4 @@ func validateKeyID(value string) error {
 		return errors.New("catalog: key id must be 1-64 lowercase letters, digits, dots, underscores, or hyphens")
 	}
 	return nil
-}
-
-// AppKeys sorts app identifiers for stable API output and tests.
-func AppKeys(c Catalog) []string {
-	keys := make([]string, 0, len(c.Apps))
-	for _, app := range c.Apps {
-		keys = append(keys, app.ID)
-	}
-	sort.Strings(keys)
-	return keys
 }

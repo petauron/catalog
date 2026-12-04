@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto"
 	"crypto/ed25519"
 	"crypto/x509"
@@ -60,12 +59,14 @@ func TestSignerRequiresProtectedRegularPKCS8File(t *testing.T) {
 	}
 }
 
-func TestPublicationRequiresExplicitBootstrapOrPreviousState(t *testing.T) {
+func TestPublicationRequiresExplicitDistributionModeAndState(t *testing.T) {
 	for _, args := range [][]string{
 		{},
-		{"--root", "root.json", "--output", "out"},
-		{"--root", "root.json", "--output", "out", "--bootstrap", "--previous", "previous.json"},
-		{"--root", "root.json", "--output", "out", "--bootstrap", "--valid-for", "10000h"},
+		{"--root", "root.json", "--output", "out", "--bootstrap"},
+		{"--distribution-source", "dist.json", "--root", "root.json", "--output", "out"},
+		{"--distribution-source", "dist.json", "--root", "root.json", "--output", "out", "--bootstrap", "--previous", "previous.json"},
+		{"--distribution-source", "dist.json", "--distribution-input", "dir", "--root", "root.json", "--output", "out", "--bootstrap"},
+		{"--distribution-source", "dist.json", "--root", "root.json", "--output", "out", "--bootstrap", "--valid-for", "10000h"},
 	} {
 		if err := run(args); err == nil {
 			t.Fatalf("invalid publication arguments accepted: %v", args)
@@ -73,144 +74,10 @@ func TestPublicationRequiresExplicitBootstrapOrPreviousState(t *testing.T) {
 	}
 }
 
-func TestPublisherCLIProducesIndependentlyVerifiedUpgradeAndRetainsHistory(t *testing.T) {
-	directory := t.TempDir()
-	expires, err := time.Parse(time.RFC3339, catalog.OfficialLongLivedExpiry)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := metadata.Root(expires)
-	root.Signed.ConsistentSnapshot = true
-	var rootSigner signature.Signer
-	args := []string{"--root", filepath.Join(directory, "root.json")}
-	for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
-		public, private, err := ed25519.GenerateKey(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		key, err := metadata.KeyFromPublicKey(public)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := root.Signed.AddKey(key, role); err != nil {
-			t.Fatal(err)
-		}
-		if role == "root" {
-			rootSigner, err = signature.LoadSigner(private, crypto.Hash(0))
-			if err != nil {
-				t.Fatal(err)
-			}
-			continue // The offline root private key never enters publisher files.
-		}
-		der, err := x509.MarshalPKCS8PrivateKey(private)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Join(directory, role+".pem")
-		if err := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0600); err != nil {
-			t.Fatal(err)
-		}
-		args = append(args, "--"+role+"-keys", file)
-	}
-	if _, err := root.Sign(rootSigner); err != nil {
-		t.Fatal(err)
-	}
-	rootBytes, err := json.Marshal(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "root.json"), rootBytes, 0600); err != nil {
-		t.Fatal(err)
-	}
-	payload, err := os.ReadFile("../../catalog/testdata/v4/valid-catalog.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	value, err := catalog.ParseCatalog(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, app := range value.Apps {
-		if app.ID != "glivela" {
-			continue
-		}
-		scriptName, err := catalog.OfficialUITargetName(app.ID, app.Version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		styleName, err := catalog.OfficialUIStylesheetTargetName(app.ID, app.Version)
-		if err != nil {
-			t.Fatal(err)
-		}
-		uiScript := filepath.Join(directory, scriptName)
-		uiStyle := filepath.Join(directory, styleName)
-		if err := os.WriteFile(uiScript, []byte("export const glivela = true;\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(uiStyle, []byte(".glivela{}\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		args = append(args, "--ui-bundle", uiScript, "--ui-style", uiStyle)
-	}
-	input := filepath.Join(directory, "catalog.json")
-	writeCatalog := func() {
-		t.Helper()
-		raw, err := json.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(input, raw, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	writeCatalog()
-	first := filepath.Join(directory, "r1")
-	if err := run(append(append([]string{}, args...), "--catalog", input, "--revision", "1", "--bootstrap", "--output", first)); err != nil {
-		t.Fatal(err)
-	}
-	initial, err := catalog.VerifyOfficialRepository(context.Background(), first, "stable", rootBytes)
-	if err != nil || initial.State.Acceptance.Revision != 1 {
-		t.Fatalf("first signed CLI publication failed independent verification: %v", err)
-	}
-	if got := initial.State.Acceptance.ExpiresAt.Format(time.RFC3339); got != catalog.OfficialLongLivedExpiry {
-		t.Fatalf("signed catalog expires at %s", got)
-	}
-	appID, oldVersion, packageRevision := value.Apps[0].ID, value.Apps[0].Version, value.Apps[0].PackageRevision
-	value.Apps[0].Version = "99.0.0"
-	writeCatalog()
-	second := filepath.Join(directory, "r2")
-	if err := run(append(append([]string{}, args...), "--catalog", input, "--revision", "2", "--previous", filepath.Join(first, "publication-state.json"), "--history", filepath.Join(first, "manifest-history.json"), "--output", second)); err != nil {
-		t.Fatal(err)
-	}
-	updated, err := catalog.VerifyOfficialRepository(context.Background(), second, "stable", rootBytes)
-	if err != nil || updated.State.Acceptance.Revision != 2 || updated.Catalog.Apps[0].Version != "99.0.0" {
-		t.Fatalf("independent app-version publication failed verification: %v", err)
-	}
-	var history catalog.OfficialManifestHistory
-	raw, err := os.ReadFile(filepath.Join(second, "manifest-history.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &history); err != nil {
-		t.Fatal(err)
-	}
-	if history[appID][catalog.PackageHistoryKey(oldVersion, packageRevision)] == "" || history[appID][catalog.PackageHistoryKey("99.0.0", packageRevision)] == "" {
-		t.Fatal("publisher lost immutable history of an earlier app version")
-	}
-	value.Apps[0].Version = oldVersion
-	value.Apps[0].Description.English += " changed under the old version"
-	writeCatalog()
-	if err := run(append(append([]string{}, args...), "--catalog", input, "--revision", "3", "--previous", filepath.Join(second, "publication-state.json"), "--history", filepath.Join(second, "manifest-history.json"), "--output", filepath.Join(directory, "rejected"))); err == nil {
-		t.Fatal("publisher accepted replacement content for a historical app version")
-	}
-}
-
 func makeDistributionTestKeys(t *testing.T, directory string) ([]byte, map[string][]signature.Signer, []string) {
 	t.Helper()
-	expires, err := time.Parse(time.RFC3339, catalog.OfficialLongLivedExpiry)
-	if err != nil {
-		t.Fatal(err)
-	}
+	const testRootValidity = 365 * 24 * time.Hour
+	expires := time.Now().UTC().Truncate(time.Second).Add(testRootValidity)
 	root := metadata.Root(expires)
 	root.Signed.Version = 2
 	root.Signed.ConsistentSnapshot = true
