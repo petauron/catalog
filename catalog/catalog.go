@@ -427,8 +427,8 @@ func CanonicalAppManifest(app AppManifest) (AppManifest, error) {
 	if err != nil {
 		return AppManifest{}, err
 	}
-	// New executable identities must remain valid schema 4 JSON when stored and
-	// delivered. Legacy audit below deliberately preserves the old nil behavior.
+	// Executable identities must remain valid schema 4 JSON (non-nil config array)
+	// when stored and delivered.
 	if canonical.Config == nil {
 		canonical.Config = []ConfigField{}
 	}

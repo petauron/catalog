@@ -2,6 +2,8 @@ package catalog
 
 import (
 	"bytes"
+	"crypto"
+	"crypto/ed25519"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,6 +20,39 @@ func writeOfficialRoot(t *testing.T, directory, name string, raw []byte) {
 	if err := os.WriteFile(filepath.Join(directory, name), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func officialTestRoot(t *testing.T, now time.Time) ([]byte, map[string][]signature.Signer) {
+	t.Helper()
+	root := metadata.Root(now.Add(48 * time.Hour))
+	root.Signed.ConsistentSnapshot = true
+	signers := map[string][]signature.Signer{}
+	for _, role := range []string{"root", "targets", "snapshot", "timestamp"} {
+		public, private, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := metadata.KeyFromPublicKey(public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := root.Signed.AddKey(key, role); err != nil {
+			t.Fatal(err)
+		}
+		signer, err := signature.LoadSigner(private, crypto.Hash(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		signers[role] = []signature.Signer{signer}
+	}
+	if _, err := root.Sign(signers["root"][0]); err != nil {
+		t.Fatal(err)
+	}
+	rootBytes, err := json.Marshal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rootBytes, signers
 }
 
 func signedOfficialRoot(t *testing.T, root *metadata.Metadata[metadata.RootType], signers ...signature.Signer) []byte {

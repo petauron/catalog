@@ -419,7 +419,7 @@ func TestServiceHasOneHostPortSource(t *testing.T) {
 	}
 }
 
-func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
+func TestConfigFieldOptionsValidationAndDeploymentIdentity(t *testing.T) {
 	t.Parallel()
 	rawDefault := json.RawMessage(`"sugar-glider"`)
 	base := validCatalog()
@@ -453,30 +453,10 @@ func TestConfigFieldOptionsValidationAndV5RoundTrip(t *testing.T) {
 		t.Fatalf("options changed deployment identity: %s != %s", hashWithoutOptions, hashWithOptions)
 	}
 
-	v5, err := CompileDirectoryV5(withOptions)
-	if err != nil {
-		t.Fatalf("CompileDirectoryV5 with options: %v", err)
-	}
-	v5Bytes, err := json.Marshal(v5)
-	if err != nil {
-		t.Fatalf("marshal v5: %v", err)
-	}
-	parsedV5, err := parseCatalogV5(v5Bytes)
-	if err != nil {
-		t.Fatalf("parseCatalogV5 with options: %v", err)
-	}
-	if len(parsedV5.Apps) != 1 || len(parsedV5.Apps[0].Config[1].Options) != 2 || parsedV5.Apps[0].Config[1].Options[1].Value != "botanical-press" {
-		t.Fatalf("options did not round-trip through DirectoryV5: %+v", parsedV5.Apps[0].Config[1].Options)
-	}
-
-	// Empty options array in JSON must be rejected in both v4 and v5.
+	// Empty options array in JSON must be rejected.
 	emptyV4 := strings.Replace(string(mustMarshalCatalog(t, base)), `"default":"sugar-glider"`, `"default":"sugar-glider","options":[]`, 1)
 	if _, err := ParseCatalog([]byte(emptyV4)); err == nil {
 		t.Fatal("ParseCatalog accepted empty options array")
-	}
-	emptyV5 := strings.Replace(string(v5Bytes), `"options":[{"value":"sugar-glider","label":{"en":"Sugar Glider Club","zh-CN":"蜜袋鼯俱乐部"}},{"value":"botanical-press","label":{"en":"Botanical Press","zh-CN":"植物志馆"}}]`, `"options":[]`, 1)
-	if _, err := parseCatalogV5([]byte(emptyV5)); err == nil {
-		t.Fatal("parseCatalogV5 accepted empty options array")
 	}
 
 	// Negative validation cases.

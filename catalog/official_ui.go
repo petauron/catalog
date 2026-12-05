@@ -13,10 +13,6 @@ const MaxOfficialUIBytes = 4 << 20
 
 const officialGlivelaUIIdentityMinVersion = "v0.1.1"
 
-func isOfficialUIAppID(appID string) bool {
-	return appID == "meridian" || appID == "glivela"
-}
-
 func OfficialUITargetName(appID, version string) (string, error) {
 	if !semverPattern.MatchString(version) {
 		return "", errors.New("catalog: unsupported official UI identity")
