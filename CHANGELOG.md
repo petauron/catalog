@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.12.0](https://github.com/petauron/catalog/compare/v0.11.0...v0.12.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **catalog:** remove retired legacy official TUF and schema 3/5 APIs ([#323](https://github.com/petauron/catalog/issues/323))
+
+### Features
+
+* add ConfigField.Options and sync sites options from sites.json ([#307](https://github.com/petauron/catalog/issues/307)) ([1d6e179](https://github.com/petauron/catalog/commit/1d6e17995ad39a1330cdb1a98f84ad06a98411fe))
+* **daylight:** allow zero-service static native packages and remove Daylight Caddy dependency ([#300](https://github.com/petauron/catalog/issues/300)) ([d1e4758](https://github.com/petauron/catalog/commit/d1e4758ae66568a5bd3e2db31ec8d875a349770a))
+* **daylight:** slim reviewed recipe to 0.5.0[#3](https://github.com/petauron/catalog/issues/3) and verify static-only Daylight archives ([#296](https://github.com/petauron/catalog/issues/296)) ([9557364](https://github.com/petauron/catalog/commit/95573645d2a958c8a8ea3afb18548547d8ffedda))
+* pin vastora consumer and declare sites config options ([#310](https://github.com/petauron/catalog/issues/310)) ([156020f](https://github.com/petauron/catalog/commit/156020f17e149f4b3a3506be3640f36e34e2a838))
+* **sites:** add parallel multi-site static bundle source support ([#303](https://github.com/petauron/catalog/issues/303)) ([297d3ac](https://github.com/petauron/catalog/commit/297d3acc6ede303c8fd7809d4d652586eb194097))
+* **sites:** add sites 0.1.0[#1](https://github.com/petauron/catalog/issues/1) multi-site static bundle recipe ([#305](https://github.com/petauron/catalog/issues/305)) ([84d9716](https://github.com/petauron/catalog/commit/84d9716abdd9109724269d6841247ec1ae7fb2c2))
+
+
+### Bug Fixes
+
+* **catalog:** restore Stable update checks for Vastora 0.18.0 ([#315](https://github.com/petauron/catalog/issues/315)) ([6616532](https://github.com/petauron/catalog/commit/6616532595e4b5ca8d444157cdb7f7647ca41ed0))
+* check the production staging switch inside its environment ([#298](https://github.com/petauron/catalog/issues/298)) ([ca4dff3](https://github.com/petauron/catalog/commit/ca4dff3b0cf4d9d80b93977fde518755d86c62f8)), closes [#290](https://github.com/petauron/catalog/issues/290)
+* keep Go 1.26 compatibility for Vastora consumers ([#308](https://github.com/petauron/catalog/issues/308)) ([e4f4204](https://github.com/petauron/catalog/commit/e4f42041839f826bc1b77c06e32e43e423465d2a))
+
+
+### Code Refactoring
+
+* **catalog:** remove retired legacy official TUF and schema 3/5 APIs ([#323](https://github.com/petauron/catalog/issues/323)) ([410c7a8](https://github.com/petauron/catalog/commit/410c7a8af8f73d06ad7951ad070bd3fc0cbe9f70))
+
 ## [0.11.0](https://github.com/petauron/catalog/compare/v0.10.0...v0.11.0) (2026-12-02)
 
 
