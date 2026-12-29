@@ -216,7 +216,7 @@ function releaseFixture(t, { agentVersion = "0.1.0-alpha.5", agentReleased = tru
     return Buffer.from(JSON.stringify(data));
   };
   const download = async url => {
-    assert.ok(!url.includes("ghcr.io"), "native Senlun releases must never contact GHCR");
+    assert.notEqual(new URL(url).hostname, "ghcr.io", "native Senlun releases must never contact GHCR");
     return raw.get(url.split("/").at(-1));
   };
   fixture.run = run;
