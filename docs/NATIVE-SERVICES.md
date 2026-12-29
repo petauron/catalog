@@ -167,7 +167,9 @@ stages and verifies all four real `.vast` blobs.
 - **`senlun-agent`** runs one automatic `agent` service (`senlun-agent`) with a
   persistent `state` directory (`SENLUN_CREDENTIALS_PATH=<state>/agent-credentials.json`).
   Because Vastora filters secret inputs from web install forms, an operator
-  provisions the host-side `enrollment-token` credential file (`0600` or `0440`,
-  injected via systemd `LoadCredential` as `SENLUN_ENROLLMENT_TOKEN_FILE`)
-  before first start. Subsequent upgrades of this native recipe omit the
-  enrollment token and retain the saved `agent-credentials.json` identity.
+  provisions `/etc/vastora/credentials/senlun-agent/enrollment_token` as a
+  root-owned regular file with mode `0600` before first start. Vastora supplies
+  it through systemd `LoadCredential` under the name `enrollment-token` and
+  sets `SENLUN_ENROLLMENT_TOKEN_FILE` to the injected credential path.
+  Subsequent upgrades of this native recipe omit the enrollment token and
+  retain the saved `agent-credentials.json` identity.
