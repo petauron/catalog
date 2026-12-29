@@ -17,18 +17,16 @@
         "ciWorkflow": ".github/workflows/ci.yml",
         "ciJob": "rust"
       },
-      "image": "ghcr.io/petauron/senlun",
       "archivePrefix": "senlun",
-      "runtimeBrand": "senlun",
-      "imageApp": "senlun",
-      "imageName": "senlun",
-      "artifactApp": "senlun-agent",
-      "artifactName": "senlun-agent",
-      "nativeMirror": true,
+      "artifactApps": [
+        "senlun",
+        "senlun-agent"
+      ],
+      "artifactName": "bundle",
       "agentVersionFile": "crates/senlun-agent/version.txt",
       "archives": {
-        "amd64": "x86_64",
-        "arm64": "aarch64"
+        "amd64": "amd64",
+        "arm64": "arm64"
       }
     },
     "glivela": {

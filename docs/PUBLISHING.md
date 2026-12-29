@@ -101,15 +101,14 @@ For automatic publication, an unprivileged `discover` job (running outside the
   their per-source `autoPublish.allowPrerelease` policy (`senlun`, `glivela`, and `daylight`
   auto-publish stable SemVer releases; prereleases and manual recoveries remain explicit
   `workflow_dispatch`).
-- When a `senlun` upstream commit advances the independent Agent version, `discover` waits
-  until `senlun-agent-v<version>` is also published at the same commit SHA before handing
-  off to `mirror-senlun` and `publish`.
-- When a `senlun` release is selected (automatically or via `workflow_dispatch`
-  `kind=release`, `application=senlun`), an isolated `mirror-senlun` job verifies the exact
-  protected commit, release inventory, `SHA256SUMS`, SLSA attestations, and multiarch image
-  before using R2 storage credentials (never `CATALOG_SIGNERS`) to copy both immutable
-  native Agent bundles to `downloads.petauron.com` under
-  `vastora/catalog/artifacts/senlun/v<version>/`.
+- When a `senlun` upstream commit advances the independent Agent version, both
+  `senlun-v<version>-linux-{amd64,arm64}.tar.gz` and
+  `senlun-agent-v<agentVersion>-linux-{amd64,arm64}.tar.gz` are verified and
+  packed into `.vast` packages by `Stage verified native distribution`
+  (`scripts/stage-distribution-native.mjs`), requiring `senlun-agent-v<agentVersion>`
+  to be published at the same commit SHA. A Service-only release stages only the
+  two native `senlun` `.vast` packages and leaves the existing `senlun-agent`
+  package untouched.
 - When a `glivela` release is selected (automatically or via `workflow_dispatch`
   `kind=release`, `application=glivela`), an isolated `mirror-glivela` job verifies the
   exact protected commit, push CI gate (`CI / gate`), SLSA attestations, pinned `iperf3`
@@ -164,23 +163,22 @@ independently checks:
   For Senlun and Glivela, GitHub attestations must match the repository,
   release workflow, authenticated execution ref and exact workflow commit, with
   GitHub-hosted runners.
-- For Senlun and Glivela, the OCI index contains exactly one Linux amd64 and
+- For Glivela, the OCI index contains exactly one Linux amd64 and
   arm64 entry, is pinned by its independently computed digest and passes the
   same attestation policy.
-- The pinned deployed Vastora schema 3 `catalog-check --artifacts` then independently validates both OCI platform
-  configs and declared native archive members / ELF headers. No downloaded
-  application binary or archive script is executed.
+- `catalog-pack` independently validates declared native archive members,
+  `manifest.json` digests, and ELF headers before producing `.vast` packages.
+  No downloaded application binary or archive script is executed.
 
 ### Canonical product repositories
 
-The `senlun` source key resolves only to `petauron/senlun`, with images at
-`ghcr.io/petauron/senlun`. New release requests and attestations must match
-that repository exactly. Active recipes use `senlun` and `senlun-agent` IDs;
-the old `pulse` identities remain in immutable signed history only. Existing
-instances require the reviewed Vastora identity migration before publication.
-Verified releases use `senlun-<tag>-linux-<arch>.tar.gz`, canonical binaries and
-`SENLUN_*` configuration. Do not publish this catalog change until the
-consumer migration is ready and checked against the same signed release.
+The `senlun` source key resolves only to `petauron/senlun` as dual native
+`.vast` packages (`senlun` and `senlun-agent`, with no GHCR container image or
+legacy download mirror). New release requests and attestations must match that
+repository exactly. Verified releases use
+`senlun-v<version>-linux-{amd64,arm64}.tar.gz` and, when the Agent version
+advances, `senlun-agent-v<agentVersion>-linux-{amd64,arm64}.tar.gz`, canonical
+binaries, and `SENLUN_*` configuration.
 
 Glivela UI checkout uses `petauron/glivela`. Published versions through alpha.21
 retain `ui-meridian-<version>` names. Subsequent versions use
@@ -285,19 +283,15 @@ for real later changes, and existing clients can ignore TUF custom metadata.
 Review the source, dependency lock and build inputs before adding an entry.
 The input is included in the protected publication plan and signed ledger.
 
-`senlun` pins the verified Service image and its Service version. The Agent
-version is read from the checked release commit and its Release Please manifest,
-independently of the Service tag. When that Agent version is unchanged, the
-previously signed Agent artifact coordinates remain unchanged. To advance it,
+`senlun` pins the verified native Service `.vast` packages and Service version.
+The Agent version is read from the checked release commit and its Release Please
+manifest, independently of the Service tag. When that Agent version is unchanged,
+the previously signed Agent `.vast` release remains unchanged. To advance it,
 the separate `senlun-agent-v...` release must be public at the same checked
-source, and contain both verified archive digests. The Service release's
-source, native archives, checksums and attestations still pass the existing
-verification. The completed release ledger retains the exact candidate and
-source request for review.
-Normal version changes use this manual release-input workflow; PRs review changes
-to source policy, recipes and publishing code rather than copy release coordinates
-into source. A later reviewed recipe publication preserves newer accepted release
-coordinates and cannot silently revert the application version.
+source, and contain both verified `amd64`/`arm64` archive digests. The Service
+release's source, native archives, checksums and SLSA attestations still pass
+verification, and `scripts/stage-distribution-native.mjs` packs the verified
+archives into `.vast` blobs for `catalog/distribution.json`.
 
 After publication, refresh the official catalog in Vastora Settings and verify
 its revision and signature status. Open the installed applications to see available
@@ -448,23 +442,21 @@ stopped-writer handover, preserve the existing certificates and node state, then
 activate the persistent installed bootstrap. Never re-enroll nodes or fabricate
 installation receipts to expose the UI.
 
-### Glivela and Senlun native delivery on IPv6-only nodes
+### Glivela native delivery on IPv6-only nodes
 
-`mirror-glivela-native.yml` and `mirror-senlun-native.yml` copy an already published,
-immutable Glivela or Senlun release into the existing official download origin. Neither
-workflow creates tags or Releases, signs/activates a catalog, contacts nodes, changes
-DNS/routes, or grants access. Supply the existing release tag, exact source SHA, and
-successful source release run ID.
+`mirror-glivela-native.yml` copies an already published, immutable Glivela
+release into the existing official download origin. It does not create tags or
+Releases, sign/activate a catalog, contact nodes, change DNS/routes, or grant
+access. Supply the existing release tag, exact source SHA, and successful source
+release run ID. (Senlun uses content-addressed `.vast` staging via
+`stage-distribution-native.yml` and no longer uses a legacy native download
+mirror.)
 
 - For Glivela, the job reuses the normal handoff's source/main/tag/run, GitHub asset
   inventory, `SHA256SUMS`, two-platform image, bundled `iperf3`, and native runtime
   version/commit checks before storage credentials are available, and writes only the
   amd64 and arm64 archives under
   `https://downloads.petauron.com/vastora/catalog/artifacts/glivela/vVERSION/`.
-- For Senlun, `stage-senlun-native.mjs` verifies the exact protected commit, release
-  inventory, `SHA256SUMS`, SLSA attestations, and multiarch image before storage
-  credentials are available, and writes only the `x86_64` and `aarch64` archives under
-  `https://downloads.petauron.com/vastora/catalog/artifacts/senlun/vVERSION/`.
 
 Distributions are never executed. Writes use `If-None-Match: *`; retry accepts existing
 objects only when their bytes are identical. Storage and public-origin readback must match

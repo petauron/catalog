@@ -14,16 +14,16 @@
         {
           "release": {
             "component": "senlun",
-            "version": "v0.11.0",
-            "revision": 5
+            "version": "v0.12.0",
+            "revision": 1
           },
           "sha256": ""
         },
         {
           "release": {
             "component": "senlun-agent",
-            "version": "v0.4.0",
-            "revision": 11
+            "version": "v0.5.0",
+            "revision": 1
           },
           "sha256": ""
         },
@@ -206,6 +206,16 @@
           },
           "license": "Apache-2.0",
           "settings": {
+            "http_port": {
+              "label": {
+                "en": "Local HTTP port",
+                "zh-CN": "本地 HTTP 端口"
+              },
+              "description": {
+                "en": "Loopback port where Senlun listens for the reverse proxy and health checks (1024-65535). Choose an unused high port.",
+                "zh-CN": "Senlun 在本机回环地址上监听的端口（1024-65535），供反向代理与健康检查使用；请选择未占用的高位端口。"
+              }
+            },
             "public_url": {
               "label": {
                 "en": "Dashboard HTTPS origin",
@@ -245,18 +255,8 @@
                 "zh-CN": "Senlun 配对令牌"
               },
               "description": {
-                "en": "Required for first enrollment. Leave empty when importing an existing identity; later upgrades retain the saved identity.",
-                "zh-CN": "首次配对时需要；导入既有身份时留空，后续升级保留已保存身份。"
-              }
-            },
-            "existing_identity": {
-              "label": {
-                "en": "Existing Agent identity (JSON)",
-                "zh-CN": "现有探针身份（JSON）"
-              },
-              "description": {
-                "en": "Optional private credential JSON for an explicitly approved handover. Stop the previous collector first. The installer validates the Service URL and retains the monitoring identity without enrollment. Initial install only; never paste it into an issue or report.",
-                "zh-CN": "仅首次接管时可选填受限保存的探针凭据 JSON；先停止原探针。安装器核对监控地址并保留原身份，不重新配对。不要写入 issue 或报告。"
+                "en": "Required for first enrollment. Later upgrades retain the saved identity.",
+                "zh-CN": "首次配对时需要；后续升级保留已保存身份。"
               }
             },
             "geoip_provider": {
@@ -606,63 +606,100 @@
     {
       "release": {
         "component": "senlun",
-        "version": "v0.11.0",
-        "revision": 5
+        "version": "v0.12.0",
+        "revision": 1
       },
-      "kind": "container",
-      "images": [
+      "kind": "application",
+      "platforms": [
         {
-          "name": "senlun",
-          "reference": "ghcr.io/petauron/senlun@sha256:a8ac44961c805947848d58e626a76355e3629014f707fbfb85226dd137d549a9"
+          "os": "linux",
+          "architecture": "amd64",
+          "blobs": [
+            {
+              "name": "senlun-v0.12.0-linux-amd64.vast",
+              "role": "primary",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+              "size": 1
+            }
+          ]
+        },
+        {
+          "os": "linux",
+          "architecture": "arm64",
+          "blobs": [
+            {
+              "name": "senlun-v0.12.0-linux-arm64.vast",
+              "role": "primary",
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+              "size": 1
+            }
+          ]
         }
       ],
       "deployment": {
         "runtime": {
-          "kind": "docker",
-          "version": 1,
+          "kind": "native",
+          "version": 3,
+          "requiredCapabilities": [
+            "native-services",
+            "native-packages",
+            "vast-packages"
+          ],
           "storage": [
             {
               "name": "data",
               "persistent": true
             }
           ],
-          "docker": {
-            "containers": [
+          "nativeServices": {
+            "namespace": "senlun",
+            "users": [
+              "server"
+            ],
+            "services": [
               {
-                "name": "senlun",
-                "image": "senlun",
-                "arguments": [
-                  {
-                    "literal": "migrate-and-serve"
-                  }
-                ],
-                "environment": {
-                  "SENLUN_PUBLIC_URL": {
-                    "config": "public_url"
+                "name": "server",
+                "start": "automatic",
+                "managedUser": "server",
+                "process": {
+                  "bundle": "bundle",
+                  "executable": "senlun-service",
+                  "arguments": [
+                    {
+                      "literal": "serve"
+                    }
+                  ],
+                  "environment": {
+                    "SENLUN_DATABASE_PATH": {
+                      "runtime": {
+                        "kind": "state-directory",
+                        "name": "data",
+                        "path": "senlun.db"
+                      }
+                    },
+                    "SENLUN_LISTEN": {
+                      "runtime": {
+                        "kind": "service-address",
+                        "name": "dashboard"
+                      }
+                    },
+                    "SENLUN_PUBLIC_URL": {
+                      "config": "public_url"
+                    },
+                    "SENLUN_TRUSTED_PROXY_IP": {
+                      "config": "trusted_proxy_ip"
+                    }
                   },
-                  "SENLUN_TRUSTED_PROXY_IP": {
-                    "config": "trusted_proxy_ip"
-                  }
-                },
-                "mounts": [
-                  {
-                    "storage": "data",
-                    "target": "/var/lib/senlun"
-                  }
-                ],
-                "ports": [
-                  {
-                    "service": "dashboard"
-                  }
-                ],
-                "user": "65532:65532",
-                "health": {
-                  "service": "dashboard",
-                  "path": "/healthz",
-                  "timeoutSeconds": 30
+                  "stateDirectories": [
+                    "data"
+                  ]
                 }
               }
-            ]
+            ],
+            "package": {
+              "artifact": "senlun",
+              "bundle": "bundle"
+            }
           }
         },
         "services": [
@@ -670,16 +707,18 @@
             "name": "dashboard",
             "protocol": "http",
             "containerPort": 8080,
-            "defaultHostPort": 18080,
-            "healthPath": "/healthz",
-            "management": true
+            "hostPortField": "http_port",
+            "healthPath": "/healthz"
           }
         ],
-        "homepage": {
-          "service": "dashboard",
-          "path": "/"
-        },
         "settings": [
+          {
+            "key": "http_port",
+            "type": "integer",
+            "required": true,
+            "secret": false,
+            "default": 18080
+          },
           {
             "key": "public_url",
             "type": "string",
@@ -699,8 +738,8 @@
     {
       "release": {
         "component": "senlun-agent",
-        "version": "v0.4.0",
-        "revision": 11
+        "version": "v0.5.0",
+        "revision": 1
       },
       "kind": "application",
       "platforms": [
@@ -709,10 +748,10 @@
           "architecture": "amd64",
           "blobs": [
             {
-              "name": "senlun-agent-v0.4.0-linux-amd64.vast",
+              "name": "senlun-agent-v0.5.0-linux-amd64.vast",
               "role": "primary",
-              "sha256": "249513530614c590b47a535ed000dbd33dcef5de4e2097c00bff7578e25513d9",
-              "size": 2985461
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
+              "size": 1
             }
           ]
         },
@@ -721,10 +760,10 @@
           "architecture": "arm64",
           "blobs": [
             {
-              "name": "senlun-agent-v0.4.0-linux-arm64.vast",
+              "name": "senlun-agent-v0.5.0-linux-arm64.vast",
               "role": "primary",
-              "sha256": "3a80f6173419d063bb69fef9c5a42687fd6f8f8827f918f1d384badb7360479b",
-              "size": 2765302
+              "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
+              "size": 1
             }
           ]
         }
@@ -740,7 +779,7 @@
           ],
           "storage": [
             {
-              "name": "agent-state",
+              "name": "state",
               "persistent": true
             }
           ],
@@ -755,7 +794,7 @@
                 "start": "automatic",
                 "managedUser": "agent",
                 "process": {
-                  "bundle": "senlun-agent",
+                  "bundle": "bundle",
                   "executable": "senlun-agent",
                   "environment": {
                     "HTTPS_PROXY": {
@@ -764,7 +803,7 @@
                     "SENLUN_CREDENTIALS_PATH": {
                       "runtime": {
                         "kind": "state-directory",
-                        "name": "agent-state",
+                        "name": "state",
                         "path": "agent-credentials.json"
                       }
                     },
@@ -794,14 +833,14 @@
                     "enrollment-token": "enrollment_token"
                   },
                   "stateDirectories": [
-                    "agent-state"
+                    "state"
                   ]
                 }
               }
             ],
             "package": {
               "artifact": "senlun-agent",
-              "bundle": "senlun-agent"
+              "bundle": "bundle"
             }
           }
         },
@@ -848,12 +887,6 @@
           },
           {
             "key": "enrollment_token",
-            "type": "string",
-            "required": false,
-            "secret": true
-          },
-          {
-            "key": "existing_identity",
             "type": "string",
             "required": false,
             "secret": true

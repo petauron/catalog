@@ -3,14 +3,15 @@
 // release inputs for the protected distribution publisher.
 import { constants, copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execute, sha256, verifyAgentRelease, verifyRelease } from "./release-source.mjs";
 import { uploadDistributionBlob, verifyPublicDistributionBlob } from "./upload-distribution-r2.mjs";
 
 const products = {
-  daylight: { component: "daylight", dependencies: [] },
-  sites: { component: "sites", dependencies: [] },
-  glivela: { component: "glivela-agent", dependencies: ["xray", "iperf3"] },
-  senlun: { component: "senlun-agent", dependencies: [] },
+  daylight: { components: ["daylight"], dependencies: [] },
+  sites: { components: ["sites"], dependencies: [] },
+  glivela: { components: ["glivela-agent"], dependencies: ["xray", "iperf3"] },
+  senlun: { components: ["senlun", "senlun-agent"], dependencies: [] },
 };
 const architectures = ["amd64", "arm64"];
 const hash = /^[a-f0-9]{64}$/;
@@ -34,9 +35,13 @@ function platformPair(inputs, component) {
   return architectures.map(arch => group.find(input => input.architecture === arch));
 }
 
-async function prepare(directory, packer, request, revision) {
+export async function prepare(directory, packer, request, revision, deps = {}) {
   const product = products[request.application];
-  const registry = JSON.parse(readFileSync("catalog/sources.json", "utf8"));
+  const registryPath = deps.registryPath ?? "catalog/sources.json";
+  const verifyReleaseFn = deps.verifyRelease ?? verifyRelease;
+  const verifyAgentReleaseFn = deps.verifyAgentRelease ?? verifyAgentRelease;
+  const execFn = deps.execute ?? execute;
+  const registry = JSON.parse(readFileSync(registryPath, "utf8"));
   if (!product || !Number.isInteger(revision) || revision < 1 || revision > 0xffffffff) {
     throw new Error("A reviewed native package revision and product are required");
   }
@@ -44,7 +49,7 @@ async function prepare(directory, packer, request, revision) {
   const upstream = path.join(directory, "upstream");
   const files = path.join(directory, "files");
   mkdirSync(files, { mode: 0o700 });
-  const verified = await verifyRelease(request, registry, upstream, undefined, undefined, { verifyMirror: false });
+  const verified = await verifyReleaseFn(request, registry, upstream, undefined, undefined, { verifyMirror: false });
   const rule = registry.sources[request.application];
   const plan = { source: request, releases: [] };
   if (rule.imageApp) {
@@ -55,34 +60,31 @@ async function prepare(directory, packer, request, revision) {
   }
   const sourceFiles = verified.stagedFiles;
   if (!Array.isArray(sourceFiles)) throw new Error("Release has no verified archive inventory");
+  let activeComponents = product.components;
   if (request.application === "senlun") {
-    if (!verified.independentAgent) throw new Error("A separately released Senlun Agent is required");
-    // A Service-only Senlun update has no new Agent package.
-    if (sourceFiles.length === 0) return savePlan(directory, plan);
-    verifyAgentRelease(verified, rule);
+    if (verified.agentReleased) {
+      verifyAgentReleaseFn(verified, rule);
+      activeComponents = ["senlun", "senlun-agent"];
+    } else {
+      // A Service-only Senlun update has no new Agent package.
+      activeComponents = ["senlun"];
+    }
   }
-  const inputs = sourceFiles.map(item => ({
-    ...item,
-    component: request.application === "senlun" ? product.component : item.component,
-    componentVersion: request.application === "senlun" ? verified.agentVersion : item.componentVersion,
-  }));
-  const pinnedComponents = [product.component, ...product.dependencies];
-  if (inputs.length !== pinnedComponents.length * 2 ||
-      inputs.some(item => !pinnedComponents.includes(item.component))) {
-    throw new Error("Source release must include exactly one native main and its independent dependencies per architecture");
+  const pinnedComponents = [...activeComponents, ...product.dependencies];
+  if (sourceFiles.length !== pinnedComponents.length * 2 ||
+      sourceFiles.some(item => !pinnedComponents.includes(item.component))) {
+    throw new Error("Source release must include exactly the expected native components and dependencies per architecture");
   }
-  const mainVersion = "v" + (request.application === "senlun" ? verified.agentVersion : verified.version);
-  const main = { release: { component: product.component, version: mainVersion, revision }, kind: "application", platforms: [] };
   const dependencies = [];
   for (const component of product.dependencies) {
-    const pair = platformPair(inputs, component);
+    const pair = platformPair(sourceFiles, component);
     const componentVersion = "v" + pair[0].componentVersion;
     if (!version.test(componentVersion) || pair.some(item => "v" + item.componentVersion !== componentVersion)) {
       throw new Error("Dependency versions differ across Linux architectures");
     }
     const release = { component, version: componentVersion };
     const platforms = pair.map(item => {
-      execute(packer, ["--verify-only", "--input", item.location, "--sha256", item.sha256, "--arch", item.architecture]);
+      execFn(packer, ["--verify-only", "--input", item.location, "--sha256", item.sha256, "--arch", item.architecture]);
       const name = component + "-" + componentVersion + "-linux-" + item.architecture + ".tar.gz";
       const destination = path.join(files, name);
       copyFileSync(item.location, destination, constants.COPYFILE_EXCL);
@@ -94,41 +96,48 @@ async function prepare(directory, packer, request, revision) {
     plan.releases.push({ release, kind: component === "caddy" ? "service" : "files", platforms });
   }
   const uiPaths = ["glivela-ui.css", "glivela-ui.js"];
-  for (const item of platformPair(inputs, product.component)) {
-    if ("v" + item.componentVersion !== mainVersion || !version.test(mainVersion)) {
-      throw new Error("Main archive version differs from its authenticated release");
-    }
-    const name = product.component + "-" + mainVersion + "-linux-" + item.architecture + ".vast";
-    const destination = path.join(files, name);
-    execute(packer, ["--input", item.location, "--sha256", item.sha256, "--output", destination,
-      "--component", product.component, "--version", mainVersion, "--revision", String(revision), "--arch", item.architecture]);
-    const blob = readBlob(destination, name);
-    main.platforms.push({ os: "linux", architecture: item.architecture, blobs: [blob], ...(dependencies.length ? { dependencies } : {}) });
-    if (request.application === "glivela") {
-      for (const member of uiPaths) {
-        const digest = verified.ui?.[member];
-        if (!hash.test(digest ?? "") ||
-            sha256(execute("tar", ["-xOzf", destination, member], { maxBuffer: 4 * 1024 * 1024 })) !== digest) {
-          throw new Error("Packaged Glivela UI differs from the authenticated release");
+  const mainReleases = [];
+  for (const component of activeComponents) {
+    const componentVersion = "v" + (component === "senlun-agent" ? verified.agentVersion : verified.version);
+    const main = { release: { component, version: componentVersion, revision }, kind: "application", platforms: [] };
+    for (const item of platformPair(sourceFiles, component)) {
+      if ("v" + item.componentVersion !== componentVersion || !version.test(componentVersion)) {
+        throw new Error("Main archive version differs from its authenticated release");
+      }
+      const name = component + "-" + componentVersion + "-linux-" + item.architecture + ".vast";
+      const destination = path.join(files, name);
+      execFn(packer, ["--input", item.location, "--sha256", item.sha256, "--output", destination,
+        "--component", component, "--version", componentVersion, "--revision", String(revision), "--arch", item.architecture]);
+      const blob = readBlob(destination, name);
+      main.platforms.push({ os: "linux", architecture: item.architecture, blobs: [blob], ...(dependencies.length ? { dependencies } : {}) });
+      if (request.application === "glivela") {
+        for (const member of uiPaths) {
+          const digest = verified.ui?.[member];
+          if (!hash.test(digest ?? "") ||
+              sha256(execFn("tar", ["-xOzf", destination, member], { maxBuffer: 4 * 1024 * 1024 })) !== digest) {
+            throw new Error("Packaged Glivela UI differs from the authenticated release");
+          }
         }
       }
     }
+    if (request.application === "glivela") {
+      plan.imageRelease.ui = {
+        archive: { release: main.release }, os: "linux", architecture: "amd64",
+        members: uiPaths.map(member => ({ path: member, sha256: verified.ui[member] })),
+      };
+    }
+    mainReleases.push(main);
   }
-  if (request.application === "glivela") {
-    plan.imageRelease.ui = {
-      archive: { release: main.release }, os: "linux", architecture: "amd64",
-      members: uiPaths.map(member => ({ path: member, sha256: verified.ui[member] })),
-    };
-  }
-  plan.releases.unshift(main);
-  return savePlan(directory, plan);
+  plan.releases.unshift(...mainReleases);
+  savePlan(directory, plan);
+  return plan;
 }
 
 function savePlan(directory, plan) {
   writeFileSync(path.join(directory, "release-input.json"), JSON.stringify(plan, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 }
 
-async function upload(directory, request) {
+export async function upload(directory, request) {
   const plan = JSON.parse(readFileSync(path.join(directory, "release-input.json"), "utf8"));
   if (Object.entries(request).some(([key, value]) => plan.source?.[key] !== value)) {
     throw new Error("Staged release source identity changed");
@@ -150,22 +159,24 @@ async function upload(directory, request) {
   process.stdout.write(JSON.stringify(plan, null, 2) + "\n");
 }
 
-try {
-  const [stage, ...extra] = process.argv.slice(2);
-  const env = process.env;
-  const request = { application: env.CATALOG_SOURCE_PRODUCT, tag: env.CATALOG_SOURCE_TAG, sha: env.CATALOG_SOURCE_SHA, runId: env.CATALOG_SOURCE_RUN_ID };
-  if (!env.RUNNER_TEMP || env.GITHUB_REPOSITORY !== "petauron/catalog" || env.GITHUB_REF !== "refs/heads/main" ||
-      env.CATALOG_PRODUCTION_ENABLED !== "true" || !Object.hasOwn(products, request.application) ||
-      !["prepare", "upload"].includes(stage) || extra.length) {
-    throw new Error("Native staging requires the protected distribution workflow");
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  try {
+    const [stage, ...extra] = process.argv.slice(2);
+    const env = process.env;
+    const request = { application: env.CATALOG_SOURCE_PRODUCT, tag: env.CATALOG_SOURCE_TAG, sha: env.CATALOG_SOURCE_SHA, runId: env.CATALOG_SOURCE_RUN_ID };
+    if (!env.RUNNER_TEMP || env.GITHUB_REPOSITORY !== "petauron/catalog" || env.GITHUB_REF !== "refs/heads/main" ||
+        env.CATALOG_PRODUCTION_ENABLED !== "true" || !Object.hasOwn(products, request.application) ||
+        !["prepare", "upload"].includes(stage) || extra.length) {
+      throw new Error("Native staging requires the protected distribution workflow");
+    }
+    const directory = path.join(env.RUNNER_TEMP, "native-distribution");
+    if (stage === "prepare") {
+      await prepare(directory, path.join(env.RUNNER_TEMP, "catalog-pack"), request, Number(env.CATALOG_PACKAGE_REVISION));
+    } else {
+      await upload(directory, request);
+    }
+  } catch {
+    console.error("Native distribution " + (process.argv[2] === "upload" ? "upload" : "preparation") + " failed.");
+    process.exitCode = 1;
   }
-  const directory = path.join(env.RUNNER_TEMP, "native-distribution");
-  if (stage === "prepare") {
-    await prepare(directory, path.join(env.RUNNER_TEMP, "catalog-pack"), request, Number(env.CATALOG_PACKAGE_REVISION));
-  } else {
-    await upload(directory, request);
-  }
-} catch {
-  console.error("Native distribution " + (process.argv[2] === "upload" ? "upload" : "preparation") + " failed.");
-  process.exitCode = 1;
 }

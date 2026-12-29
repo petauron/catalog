@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applyRelease, compareVersions, fetchBounded, parseChecksums, resolveGlivelaUIRevision, sha256, validateRequest, verifyRelease, verifyReleaseIdentity, verifyRecoveryProvenance } from "./release-source.mjs";
+import { applyRelease, compareVersions, fetchBounded, parseChecksums, resolveGlivelaUIRevision, sha256, validateRequest, verifyAgentRelease, verifyRelease, verifyReleaseIdentity, verifyRecoveryProvenance } from "./release-source.mjs";
+import { prepare as prepareNativeDistribution } from "./stage-distribution-native.mjs";
 
 const registry = JSON.parse(readFileSync(new URL("../catalog/sources.json", import.meta.url)));
 const rule = registry.sources.senlun;
@@ -52,11 +53,17 @@ test("source input contains no URL/digest authority and must map to a reviewed s
   assert.throws(() => validateRequest(request, { schemaVersion: 1, sources: { senlun: { ...rule, allowPrerelease: false } } }));
 });
 
-test("canonical source migration preserves app identities and rejects the former signer", () => {
+test("canonical source policy uses dual-native Senlun packages and rejects legacy container fields or former signer", () => {
   assert.equal(rule.repository, "petauron/senlun");
-  assert.equal(rule.image, "ghcr.io/petauron/senlun");
-  assert.equal(rule.imageApp, "senlun");
-  assert.equal(rule.artifactApp, "senlun-agent");
+  assert.equal(rule.image, undefined);
+  assert.equal(rule.imageApp, undefined);
+  assert.equal(rule.runtimeBrand, undefined);
+  assert.equal(rule.nativeMirror, undefined);
+  assert.deepEqual(rule.artifactApps, ["senlun", "senlun-agent"]);
+  assert.equal(rule.artifactName, "bundle");
+  assert.deepEqual(rule.archives, { amd64: "amd64", arm64: "arm64" });
+  assert.throws(() => validateRequest(request, { schemaVersion: 1, sources: { senlun: { ...rule, image: "ghcr.io/petauron/senlun" } } }), /Invalid Senlun source policy/);
+  assert.throws(() => validateRequest(request, { schemaVersion: 1, sources: { senlun: { ...rule, archives: { amd64: "x86_64", arm64: "aarch64" } } } }), /Invalid Senlun source policy/);
   const info = identity();
   info.run.repository.full_name = "petauron/pulse";
   info.run.head_repository.full_name = "petauron/pulse";
@@ -149,17 +156,39 @@ test("download origins, redirect credentials and streaming bounds fail closed", 
   await assert.rejects(fetchBounded("https://ghcr.io/v2/x", 4, { Authorization: "Bearer fixture" }, async () => new Response(null, { status: 302, headers: { location: "https://github.com/x" } })), /credential redirect/);
 });
 
-function releaseFixture(t) {
+function releaseFixture(t, { agentVersion = "0.1.0-alpha.5", agentReleased = true } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "catalog-release-test-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const raw = new Map([...["x86_64", "aarch64"].map(arch => [`senlun-${request.tag}-linux-${arch}.tar.gz`, Buffer.from(`fixture-${arch}`)])]);
+  const raw = new Map();
+  for (const arch of ["amd64", "arm64"]) {
+    raw.set(`senlun-${request.tag}-linux-${arch}.tar.gz`, Buffer.from(`service-${arch}`));
+    if (agentReleased) {
+      raw.set(`senlun-agent-v${agentVersion}-linux-${arch}.tar.gz`, Buffer.from(`agent-${arch}`));
+    }
+  }
   raw.set("SHA256SUMS", Buffer.from([...raw].map(([name, bytes]) => `${sha256(bytes)}  ${name}`).join("\n")));
   const info = identity();
-  info.release.assets = [...raw].map(([name, bytes]) => ({ name, size: bytes.length, state: "uploaded", digest: `sha256:${sha256(bytes)}`, browser_download_url: `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}` }));
+  info.release.assets = [...raw].map(([name, bytes]) => ({
+    name, size: bytes.length, state: "uploaded", digest: `sha256:${sha256(bytes)}`,
+    browser_download_url: `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`,
+  }));
+  const agentRelease = {
+    tag_name: `senlun-agent-v${agentVersion}`,
+    draft: false,
+    published_at: "2026-09-26T00:00:00Z",
+    target_commitish: request.sha,
+    author: { login: "github-actions[bot]" },
+    assets: ["amd64", "arm64"].map(arch => {
+      const name = `senlun-agent-v${agentVersion}-linux-${arch}.tar.gz`;
+      const bytes = raw.get(name) ?? Buffer.from(`agent-${arch}`);
+      return { name, size: bytes.length, state: "uploaded", digest: `sha256:${sha256(bytes)}` };
+    }),
+  };
   const calls = [];
-  const mirrored = [];
-  const fixture = { directory, raw, info, calls, mirrored, rejectAttestation: false,
-    index: { manifests: ["amd64", "arm64"].map(architecture => ({ platform: { os: "linux", architecture }, digest: `sha256:${"c".repeat(64)}` })) } };
+  const fixture = {
+    directory, raw, info, agentRelease, agentVersion, calls, rejectAttestation: false,
+    agentTagSha: agentReleased ? request.sha : "b".repeat(40),
+  };
   const run = (command, args) => {
     assert.equal(command, "gh"); calls.push(args);
     if (args[0] === "attestation") {
@@ -167,13 +196,10 @@ function releaseFixture(t) {
       return Buffer.from(args.includes("--format") ? JSON.stringify(fixture.statements ?? recoveryStatements(info.run)) : "");
     }
     const endpoint = args.at(-1);
-    if (endpoint.includes('/contents/crates/senlun-agent?')) {
-      return Buffer.from(JSON.stringify(fixture.independent ? [{ name: "package-native.sh", type: "file" }] : []));
-    }
-    if (endpoint.includes('/contents/')) {
-      const version = fixture.agentVersion ?? "0.1.0-alpha.5";
-      const text = endpoint.includes('version.txt') ? version + "\n" : JSON.stringify({ '.': '0.1.0-alpha.5', crates: version });
-      return Buffer.from(JSON.stringify({ type: 'file', encoding: 'base64', size: Buffer.byteLength(text), content: Buffer.from(text).toString('base64') }));
+    if (endpoint.includes("/contents/")) {
+      const version = fixture.agentVersion;
+      const text = endpoint.includes("version.txt") ? version + "\n" : JSON.stringify({ ".": request.tag.slice(1), crates: version });
+      return Buffer.from(JSON.stringify({ type: "file", encoding: "base64", size: Buffer.byteLength(text), content: Buffer.from(text).toString("base64") }));
     }
     if (endpoint.includes("/actions/workflows/")) {
       const sha = new URL(`https://fixture.invalid/${endpoint}`).searchParams.get("head_sha");
@@ -184,46 +210,41 @@ function releaseFixture(t) {
     if (/\/actions\/runs\/20[12]\/jobs/.test(endpoint)) return Buffer.from(JSON.stringify([{ jobs: [{ name: "rust", status: "completed", conclusion: fixture.ciGate ?? "success" }] }]));
     if (endpoint.includes(`/compare/${info.run.head_sha}...main`) && info.run.event === "workflow_dispatch") return Buffer.from(JSON.stringify(info.signerComparison));
     if (endpoint.includes(`/compare/${request.sha}...${info.run.head_sha}`) && info.run.event === "workflow_dispatch") return Buffer.from(JSON.stringify(info.sourceToSigner));
-    const tagSource = endpoint.includes("senlun-agent-v") ? fixture.agentTagSha ?? request.sha : request.sha;
+    if (endpoint.includes("/releases/tags/senlun-agent-v")) return Buffer.from(JSON.stringify(fixture.agentRelease));
+    const tagSource = endpoint.includes("senlun-agent-v") ? fixture.agentTagSha : request.sha;
     const data = endpoint.includes("/releases/") ? info.release : endpoint.includes("/jobs?") ? [{ jobs: info.jobs }] : endpoint.includes("/actions/runs/") ? info.run : endpoint.includes("/git/ref/") ? { object: { type: "commit", sha: tagSource } } : endpoint.includes("/compare/") ? info.comparison : info.branch;
     return Buffer.from(JSON.stringify(data));
   };
-  const download = async url => url.includes("/token?") ? Buffer.from('{"token":"fixture"}') : url.includes("/manifests/") ? Buffer.from(JSON.stringify(fixture.index)) : raw.get(url.split("/").at(-1));
-  const verifyMirrorFn = async (version, arch, digest, size) => { mirrored.push({ version, arch, digest, size }); };
+  const download = async url => {
+    assert.ok(!url.includes("ghcr.io"), "native Senlun releases must never contact GHCR");
+    return raw.get(url.split("/").at(-1));
+  };
   fixture.run = run;
   fixture.download = download;
-  fixture.verify = opts => verifyRelease(request, registry, path.join(directory, "assets"), run, download, { verifyMirrorFn, ...opts });
+  fixture.verify = opts => verifyRelease(request, registry, path.join(directory, "assets"), run, download, opts);
   return fixture;
 }
 
-test("an independent Senlun release uses the Agent version and preserves it on Service-only updates", async t => {
-  const fixture = releaseFixture(t);
-  fixture.independent = true;
-  fixture.agentVersion = "0.2.5";
-  fixture.raw.delete("SHA256SUMS");
-  for (const arch of ["amd64", "arm64"]) {
-    fixture.raw.set(`senlun-agent-v0.2.5-linux-${arch}.tar.gz`, Buffer.from(`agent-${arch}`));
-  }
-  fixture.raw.set("SHA256SUMS", Buffer.from([...fixture.raw].map(([name, bytes]) => `${sha256(bytes)}  ${name}`).join("\n")));
-  fixture.info.release.assets = [...fixture.raw].map(([name, bytes]) => ({
-    name, size: bytes.length, state: "uploaded", digest: `sha256:${sha256(bytes)}`,
-    browser_download_url: `https://github.com/${rule.repository}/releases/download/${request.tag}/${name}`,
-  }));
-  const verified = await fixture.verify();
-  assert.equal(verified.independentAgent, true);
-  assert.deepEqual(verified.artifacts.map(artifact => artifact.url), [
-    "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-amd64.tar.gz",
-    "https://downloads.petauron.com/releases/senlun-agent/v0.2.5/senlun-agent-v0.2.5-linux-arm64.tar.gz",
-  ]);
-  const catalog = {
+function senlunNativeCatalog() {
+  return {
     schemaVersion: 4,
     apps: [
       {
         id: "senlun",
         version: "0.1.0-alpha.4",
         packageRevision: 1,
-        images: [{ name: "senlun", reference: "old" }],
-        runtime: { kind: "docker", version: 1, docker: { containers: [{ name: "senlun", image: "senlun", environment: {} }] } },
+        runtime: {
+          kind: "native",
+          version: 3,
+          requiredCapabilities: ["native-services", "native-packages", "vast-packages"],
+          nativeServices: {
+            namespace: "senlun",
+            users: ["server"],
+            package: { artifact: "senlun", bundle: "bundle" },
+            services: [{ name: "server", start: "automatic", managedUser: "server", process: { bundle: "bundle", executable: "senlun-service" } }],
+          },
+        },
+        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "senlun", operatingSystem: "linux", architecture, format: "tar.gz", url: "https://example.invalid/old-s", sha256: "a".repeat(64) })),
       },
       {
         id: "senlun-agent",
@@ -231,59 +252,86 @@ test("an independent Senlun release uses the Agent version and preserves it on S
         packageRevision: 1,
         runtime: {
           kind: "native",
-          version: 2,
-          requiredCapabilities: ["native-services"],
+          version: 3,
+          requiredCapabilities: ["native-services", "native-packages", "vast-packages"],
           nativeServices: {
-            namespace: "senlun-agent",
-            services: [{ name: "agent", process: { artifact: "senlun-agent", executable: "senlun-agent", environment: {}, files: [{ path: "senlun-agent" }] } }],
+            namespace: "senlun",
+            users: ["agent"],
+            package: { artifact: "senlun-agent", bundle: "bundle" },
+            services: [{ name: "agent", start: "automatic", managedUser: "agent", process: { bundle: "bundle", executable: "senlun-agent" } }],
           },
         },
-        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "senlun-agent", operatingSystem: "linux", architecture, url: "old", sha256: "old" })),
+        artifacts: ["amd64", "arm64"].map(architecture => ({ name: "senlun-agent", operatingSystem: "linux", architecture, format: "tar.gz", url: "https://example.invalid/old-a", sha256: "b".repeat(64) })),
       },
     ],
   };
+}
+
+test("dual-native Senlun release verifies Service and Agent archives and preserves Agent on Service-only updates", async t => {
+  const fixture = releaseFixture(t, { agentVersion: "0.2.5", agentReleased: true });
+  const verified = await fixture.verify();
+  assert.equal(verified.agentReleased, true);
+  assert.equal(verified.image, undefined);
+  assert.equal(verified.artifacts.length, 4);
+  assert.equal(verified.stagedFiles.length, 4);
+  assert.deepEqual(verified.artifacts.map(artifact => artifact.url), [
+    `https://github.com/petauron/senlun/releases/download/${request.tag}/senlun-${request.tag}-linux-amd64.tar.gz`,
+    `https://github.com/petauron/senlun/releases/download/${request.tag}/senlun-agent-v0.2.5-linux-amd64.tar.gz`,
+    `https://github.com/petauron/senlun/releases/download/${request.tag}/senlun-${request.tag}-linux-arm64.tar.gz`,
+    `https://github.com/petauron/senlun/releases/download/${request.tag}/senlun-agent-v0.2.5-linux-arm64.tar.gz`,
+  ]);
+  verifyAgentRelease(verified, rule, fixture.run);
+
+  const catalog = senlunNativeCatalog();
   const next = applyRelease(catalog, verified, rule);
+  const service = next.apps.find(app => app.id === "senlun");
   const agent = next.apps.find(app => app.id === "senlun-agent");
-  assert.equal(agent.runtime.version, 3);
-  assert.equal(agent.runtime.nativeServices.package.bundle, "senlun-agent");
-  assert.equal(agent.runtime.nativeServices.services[0].process.bundle, "senlun-agent");
-  assert.ok(agent.artifacts.every(artifact => artifact.format === "tar.gz" && artifact.stripComponents === undefined));
-  const serviceOnly = releaseFixture(t);
-  serviceOnly.independent = true;
-  serviceOnly.agentVersion = fixture.agentVersion;
-  serviceOnly.agentTagSha = "b".repeat(40);
+  assert.equal(service.version, "0.1.0-alpha.5");
+  assert.equal(agent.version, "0.2.5");
+  assert.equal(service.artifacts.length, 2);
+  assert.equal(agent.artifacts.length, 2);
+  assert.ok(service.artifacts.every(artifact => artifact.name === "senlun" && artifact.format === "tar.gz"));
+  assert.ok(agent.artifacts.every(artifact => artifact.name === "senlun-agent" && artifact.format === "tar.gz"));
+
+  const serviceOnly = releaseFixture(t, { agentVersion: "0.2.5", agentReleased: false });
   const later = await serviceOnly.verify();
-  assert.deepEqual(later.stagedFiles, []);
+  assert.equal(later.agentReleased, false);
+  assert.equal(later.stagedFiles.length, 2);
+  assert.ok(later.stagedFiles.every(item => item.component === "senlun"));
   assert.deepEqual(applyRelease(next, later, rule).apps.find(app => app.id === "senlun-agent"), agent);
+
+  const unexpectedAgent = releaseFixture(t, { agentVersion: "0.2.5", agentReleased: true });
+  unexpectedAgent.agentTagSha = "b".repeat(40);
+  await assert.rejects(unexpectedAgent.verify(), /Service-only release includes an independent Agent archive/);
 });
 
-test("release verification independently attests both archives and exact multiarch index", async t => {
+test("release verification independently attests all native Senlun archives without OCI registry calls", async t => {
   const fixture = releaseFixture(t);
   const verified = await fixture.verify();
-  assert.equal(verified.artifacts.length, 2); assert.equal(verified.image, `ghcr.io/petauron/senlun@sha256:${sha256(Buffer.from(JSON.stringify(fixture.index)))}`);
-  assert.equal(fixture.mirrored.length, 2);
-  for (const artifact of verified.artifacts) {
-    const archiveArch = artifact.architecture === "amd64" ? "x86_64" : "aarch64";
-    assert.equal(artifact.url, `https://downloads.petauron.com/vastora/catalog/artifacts/senlun/v0.1.0-alpha.5/senlun-v0.1.0-alpha.5-linux-${archiveArch}.tar.gz`);
-  }
+  assert.equal(verified.artifacts.length, 4);
+  assert.equal(verified.image, undefined);
   const attestations = fixture.calls.filter(args => args[0] === "attestation");
-  assert.equal(attestations.length, 3);
+  assert.equal(attestations.length, 4);
   for (const args of attestations) {
     assert.equal(args[args.indexOf("--repo") + 1], "petauron/senlun");
     assert.equal(args[args.indexOf("--signer-workflow") + 1], "petauron/senlun/.github/workflows/release.yml");
+    assert.ok(args.includes("--source-digest"));
+    assert.ok(args.includes(request.sha));
+    assert.ok(args.includes("--signer-digest"));
+    assert.ok(args.includes(`refs/tags/${request.tag}`));
+    assert.ok(args.includes("--deny-self-hosted-runners"));
   }
-  for (const args of attestations) { assert.ok(args.includes("--source-digest")); assert.ok(args.includes(request.sha)); assert.ok(args.includes("--signer-digest")); assert.ok(args.includes(`refs/tags/${request.tag}`)); assert.ok(args.includes("--deny-self-hosted-runners")); }
 });
 
-test("recovery attests every archive and image against workflow SHA and independently checks both CI commits", async t => {
+test("recovery attests every native archive against workflow SHA and independently checks both CI commits", async t => {
   const fixture = releaseFixture(t);
   const assets = fixture.info.release.assets;
   Object.assign(fixture.info, recoveryIdentity());
   fixture.info.release.assets = assets;
   const verified = await fixture.verify();
-  assert.equal(verified.artifacts.length, 2);
+  assert.equal(verified.artifacts.length, 4);
   const checks = fixture.calls.filter(args => args[0] === "attestation");
-  assert.equal(checks.length, 3);
+  assert.equal(checks.length, 4);
   for (const args of checks) {
     assert.equal(args[args.indexOf("--source-digest") + 1], fixture.info.run.head_sha);
     assert.equal(args[args.indexOf("--signer-digest") + 1], fixture.info.run.head_sha);
@@ -317,7 +365,7 @@ test("same-workflow main releases pin all attestations to main and exact source 
   fixture.info.run.head_branch = "main";
   await fixture.verify();
   const attestations = fixture.calls.filter(args => args[0] === "attestation");
-  assert.equal(attestations.length, 3);
+  assert.equal(attestations.length, 4);
   for (const args of attestations) {
     assert.ok(args.includes("refs/heads/main"));
     assert.equal(args[args.indexOf("--source-digest") + 1], request.sha);
@@ -333,23 +381,22 @@ test("untrusted or absent release refs fail closed", () => {
   }
 });
 
-test("incomplete or unverified Pulse releases never produce an update candidate", async t => {
-  const archive = `senlun-${request.tag}-linux-aarch64.tar.gz`;
+test("incomplete or unverified Senlun native releases never produce an update candidate", async t => {
+  const serviceArchive = `senlun-${request.tag}-linux-arm64.tar.gz`;
+  const agentArchive = `senlun-agent-${request.tag}-linux-arm64.tar.gz`;
   const scenarios = [
-    ["missing arm64 archive", f => { f.info.release.assets = f.info.release.assets.filter(a => a.name !== archive); }, /absent or invalid/],
-    ["archive upload unfinished", f => { f.info.release.assets.find(a => a.name === archive).state = "new"; }, /absent or invalid/],
-    ["duplicate archive", f => { f.info.release.assets.push({ ...f.info.release.assets.find(a => a.name === archive) }); }, /absent or invalid/],
-    ["changed archive bytes", f => { const bytes = Buffer.from(f.raw.get(archive)); bytes[0] ^= 1; f.raw.set(archive, bytes); }, /digest mismatch/],
+    ["missing service arm64 archive", f => { f.info.release.assets = f.info.release.assets.filter(a => a.name !== serviceArchive); }, /absent or invalid/],
+    ["missing agent arm64 archive", f => { f.info.release.assets = f.info.release.assets.filter(a => a.name !== agentArchive); }, /absent or invalid/],
+    ["archive upload unfinished", f => { f.info.release.assets.find(a => a.name === serviceArchive).state = "new"; }, /absent or invalid/],
+    ["duplicate archive", f => { f.info.release.assets.push({ ...f.info.release.assets.find(a => a.name === serviceArchive) }); }, /absent or invalid/],
+    ["changed archive bytes", f => { const bytes = Buffer.from(f.raw.get(serviceArchive)); bytes[0] ^= 1; f.raw.set(serviceArchive, bytes); }, /digest mismatch/],
     ["wrong checksum", f => {
-      const bytes = Buffer.from(f.raw.get("SHA256SUMS").toString().replace(sha256(f.raw.get(archive)), "0".repeat(64)));
+      const bytes = Buffer.from(f.raw.get("SHA256SUMS").toString().replace(sha256(f.raw.get(serviceArchive)), "0".repeat(64)));
       f.raw.set("SHA256SUMS", bytes);
       f.info.release.assets.find(a => a.name === "SHA256SUMS").digest = `sha256:${sha256(bytes)}`;
     }, /checksum mismatch/],
-    ["unapproved download URL", f => { f.info.release.assets.find(a => a.name === archive).browser_download_url = "https://example.invalid/archive"; }, /Unexpected release download URL/],
+    ["unapproved download URL", f => { f.info.release.assets.find(a => a.name === serviceArchive).browser_download_url = "https://example.invalid/archive"; }, /Unexpected release download URL/],
     ["attestation failure", f => { f.rejectAttestation = true; }, /attestation rejected/],
-    ["missing arm64 image", f => { f.index.manifests.pop(); }, /Multiarchitecture image is incomplete/],
-    ["wrong image platform", f => { f.index.manifests[1].platform.os = "windows"; }, /Multiarchitecture image is incomplete/],
-    ["ambiguous image platform", f => { f.index.manifests.push({ ...f.index.manifests[1] }); }, /Multiarchitecture image is incomplete/],
   ];
   for (const [name, mutate, expected] of scenarios) {
     await t.test(name, async t => {
@@ -360,14 +407,73 @@ test("incomplete or unverified Pulse releases never produce an update candidate"
   }
 });
 
-test("updates only declared artifact coordinates, preserves recipe revisions and rejects rollback/mutation", () => {
-  const input = { schemaVersion: 4, apps: [{ id: "senlun", version: "0.1.0-alpha.4", packageRevision: 3, images: [{ name: "senlun", reference: "old" }] }, { id: "senlun-agent", version: "0.1.0-alpha.4", packageRevision: 2, artifacts: [{ name: "senlun-agent", operatingSystem: "linux", architecture: "amd64", format: "tar.gz", stripComponents: 1, url: "old", sha256: "old" }] }] };
-  const verified = { version: "0.1.0-alpha.5", agentVersion: "0.1.0-alpha.5", image: "new", artifacts: [{ name: "senlun-agent", operatingSystem: "linux", architecture: "amd64", url: "new", sha256: "new" }] };
+test("updates only declared native Senlun coordinates, preserves recipe revisions and rejects rollback/mutation", () => {
+  const input = senlunNativeCatalog();
+  input.apps[0].packageRevision = 3;
+  input.apps[1].packageRevision = 2;
+  const verified = {
+    version: "0.1.0-alpha.5",
+    agentVersion: "0.1.0-alpha.5",
+    agentReleased: true,
+    artifacts: [
+      ...["amd64", "arm64"].map(architecture => ({ name: "senlun", operatingSystem: "linux", architecture, url: `https://github.com/petauron/senlun/releases/download/v0.1.0-alpha.5/senlun-v0.1.0-alpha.5-linux-${architecture}.tar.gz`, sha256: "1".repeat(64), format: "tar.gz" })),
+      ...["amd64", "arm64"].map(architecture => ({ name: "senlun-agent", operatingSystem: "linux", architecture, url: `https://github.com/petauron/senlun/releases/download/v0.1.0-alpha.5/senlun-agent-v0.1.0-alpha.5-linux-${architecture}.tar.gz`, sha256: "2".repeat(64), format: "tar.gz" })),
+    ],
+  };
   const next = applyRelease(input, verified, rule);
-  assert.equal(next.apps[0].packageRevision, 3); assert.equal(next.apps[1].artifacts[0].stripComponents, 1); assert.equal(input.apps[0].version, "0.1.0-alpha.4");
+  assert.equal(next.apps[0].packageRevision, 3);
+  assert.equal(next.apps[1].packageRevision, 2);
+  assert.equal(input.apps[0].version, "0.1.0-alpha.4");
   assert.deepEqual(applyRelease(next, verified, rule), next);
   assert.throws(() => applyRelease(next, { ...verified, version: "0.1.0-alpha.4" }, rule), /rollback/);
-  assert.throws(() => applyRelease(next, { ...verified, image: "changed" }, rule), /immutable/);
+  const mutated = structuredClone(verified);
+  mutated.artifacts[0].sha256 = "9".repeat(64);
+  assert.throws(() => applyRelease(next, mutated, rule), /immutable/);
+});
+
+test("native distribution staging packs both Senlun components or Service-only releases into .vast", async t => {
+  for (const agentReleased of [true, false]) {
+    await t.test(agentReleased ? "service and agent" : "service only", async t => {
+      const fixture = releaseFixture(t, { agentVersion: "0.5.0", agentReleased });
+      const stageDir = path.join(fixture.directory, "stage");
+      const packCalls = [];
+      let agentVerified = 0;
+      const plan = await prepareNativeDistribution(stageDir, "/fake/catalog-pack", request, 1, {
+        registryPath: new URL("../catalog/sources.json", import.meta.url),
+        verifyRelease: (req, reg, upstream) => verifyRelease(req, reg, upstream, fixture.run, fixture.download),
+        verifyAgentRelease: (verified, r) => {
+          agentVerified++;
+          verifyAgentRelease(verified, r, fixture.run);
+        },
+        execute: (cmd, args) => {
+          assert.equal(cmd, "/fake/catalog-pack");
+          packCalls.push(args);
+          const out = args[args.indexOf("--output") + 1];
+          const comp = args[args.indexOf("--component") + 1];
+          const arch = args[args.indexOf("--arch") + 1];
+          writeFileSync(out, Buffer.from(`vast-${comp}-${arch}`));
+          return Buffer.from("");
+        },
+      });
+      assert.equal(plan.imageRelease, undefined);
+      assert.equal(agentVerified, agentReleased ? 1 : 0);
+      assert.equal(packCalls.length, agentReleased ? 4 : 2);
+      assert.deepEqual(
+        plan.releases.map(item => item.release),
+        agentReleased
+          ? [
+              { component: "senlun", version: request.tag, revision: 1 },
+              { component: "senlun-agent", version: "v0.5.0", revision: 1 },
+            ]
+          : [{ component: "senlun", version: request.tag, revision: 1 }],
+      );
+      for (const item of plan.releases) {
+        assert.equal(item.kind, "application");
+        assert.deepEqual(item.platforms.map(p => p.architecture), ["amd64", "arm64"]);
+        assert.ok(item.platforms.every(p => p.blobs.length === 1 && p.blobs[0].name.endsWith(".vast")));
+      }
+    });
+  }
 });
 
 function glivelaFixture(t, { split = false } = {}) {
