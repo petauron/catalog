@@ -152,8 +152,12 @@ this change.
 
 ## Senlun and Senlun Agent
 
-Both `senlun` (Service + embedded Web UI) and `senlun-agent` are distributed as
-unprivileged Vastora native v3 `.vast` packages (`bundle` layout, `DynamicUser`).
+Both `senlun` (Service + embedded Web UI) and `senlun-agent` target unprivileged
+Vastora native v3 `.vast` packages (`bundle` layout, `DynamicUser`) for fresh
+installations (not an in-place migration from older container or `agent-state`
+recipes). `catalog/distribution.json` switches the `stable` channel to these
+native recipes in a follow-up PR only after `Stage verified native distribution`
+stages and verifies all four real `.vast` blobs.
 
 - **`senlun`** runs one automatic `server` service (`senlun-service serve`) with
   a persistent `data` state directory (`SENLUN_DATABASE_PATH=<data>/senlun.db`)
@@ -162,6 +166,8 @@ unprivileged Vastora native v3 `.vast` packages (`bundle` layout, `DynamicUser`)
   Gateway Application Access can discover its local HTTP origin directly.
 - **`senlun-agent`** runs one automatic `agent` service (`senlun-agent`) with a
   persistent `state` directory (`SENLUN_CREDENTIALS_PATH=<state>/agent-credentials.json`).
-  Initial enrollment supplies a one-time `enrollment_token` via systemd
-  `LoadCredential` (`SENLUN_ENROLLMENT_TOKEN_FILE`); subsequent upgrades omit
-  the enrollment token and retain the saved `agent-credentials.json` identity.
+  Because Vastora filters secret inputs from web install forms, an operator
+  provisions the host-side `enrollment-token` credential file (`0600` or `0440`,
+  injected via systemd `LoadCredential` as `SENLUN_ENROLLMENT_TOKEN_FILE`)
+  before first start. Subsequent upgrades of this native recipe omit the
+  enrollment token and retain the saved `agent-credentials.json` identity.
