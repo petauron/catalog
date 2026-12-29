@@ -153,7 +153,7 @@ this change.
 ## Senlun and Senlun Agent
 
 Both `senlun` (Service + embedded Web UI) and `senlun-agent` are distributed as
-unprivileged Vastora v2 native v3 `.vast` packages (`bundle` layout, `DynamicUser`).
+unprivileged Vastora native v3 `.vast` packages (`bundle` layout, `DynamicUser`).
 
 - **`senlun`** runs one automatic `server` service (`senlun-service serve`) with
   a persistent `data` state directory (`SENLUN_DATABASE_PATH=<data>/senlun.db`)

@@ -14,7 +14,7 @@
         {
           "release": {
             "component": "senlun",
-            "version": "v0.12.0",
+            "version": "v1.0.0",
             "revision": 1
           },
           "sha256": ""
@@ -22,7 +22,7 @@
         {
           "release": {
             "component": "senlun-agent",
-            "version": "v0.5.0",
+            "version": "v1.0.0",
             "revision": 1
           },
           "sha256": ""
@@ -606,7 +606,7 @@
     {
       "release": {
         "component": "senlun",
-        "version": "v0.12.0",
+        "version": "v1.0.0",
         "revision": 1
       },
       "kind": "application",
@@ -616,7 +616,7 @@
           "architecture": "amd64",
           "blobs": [
             {
-              "name": "senlun-v0.12.0-linux-amd64.vast",
+              "name": "senlun-v1.0.0-linux-amd64.vast",
               "role": "primary",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
               "size": 1
@@ -628,7 +628,7 @@
           "architecture": "arm64",
           "blobs": [
             {
-              "name": "senlun-v0.12.0-linux-arm64.vast",
+              "name": "senlun-v1.0.0-linux-arm64.vast",
               "role": "primary",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
               "size": 1
@@ -738,7 +738,7 @@
     {
       "release": {
         "component": "senlun-agent",
-        "version": "v0.5.0",
+        "version": "v1.0.0",
         "revision": 1
       },
       "kind": "application",
@@ -748,7 +748,7 @@
           "architecture": "amd64",
           "blobs": [
             {
-              "name": "senlun-agent-v0.5.0-linux-amd64.vast",
+              "name": "senlun-agent-v1.0.0-linux-amd64.vast",
               "role": "primary",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000003",
               "size": 1
@@ -760,7 +760,7 @@
           "architecture": "arm64",
           "blobs": [
             {
-              "name": "senlun-agent-v0.5.0-linux-arm64.vast",
+              "name": "senlun-agent-v1.0.0-linux-arm64.vast",
               "role": "primary",
               "sha256": "0000000000000000000000000000000000000000000000000000000000000004",
               "size": 1

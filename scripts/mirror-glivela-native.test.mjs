@@ -37,7 +37,7 @@ test('native mirror never overwrites a published object and rejects changed stag
 test('native mirror rejects retired Senlun mirror staging',()=>{
  const directory=mkdtempSync(path.join(tmpdir(),'senlun-mirror-test-'));
  try{
-  writeFileSync(path.join(directory,'mirror.json'),JSON.stringify({product:'senlun',version:'0.12.0',commit:'b'.repeat(40),runId:'456',artifacts:[]}));
+  writeFileSync(path.join(directory,'mirror.json'),JSON.stringify({product:'senlun',version:'1.0.0',commit:'b'.repeat(40),runId:'456',artifacts:[]}));
   const options={directory,bucket:'existing-bucket',endpoint:'https://abc.r2.cloudflarestorage.com',expectedProduct:'senlun'};
   assert.throws(()=>uploadNativeMirror(options),/product/);
  }finally{rmSync(directory,{recursive:true,force:true});}

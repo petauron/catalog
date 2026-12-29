@@ -434,7 +434,7 @@ test("updates only declared native Senlun coordinates, preserves recipe revision
 test("native distribution staging packs both Senlun components or Service-only releases into .vast", async t => {
   for (const agentReleased of [true, false]) {
     await t.test(agentReleased ? "service and agent" : "service only", async t => {
-      const fixture = releaseFixture(t, { agentVersion: "0.5.0", agentReleased });
+      const fixture = releaseFixture(t, { agentVersion: "1.0.0", agentReleased });
       const stageDir = path.join(fixture.directory, "stage");
       const packCalls = [];
       let agentVerified = 0;
@@ -463,7 +463,7 @@ test("native distribution staging packs both Senlun components or Service-only r
         agentReleased
           ? [
               { component: "senlun", version: request.tag, revision: 1 },
-              { component: "senlun-agent", version: "v0.5.0", revision: 1 },
+              { component: "senlun-agent", version: "v1.0.0", revision: 1 },
             ]
           : [{ component: "senlun", version: request.tag, revision: 1 }],
       );
