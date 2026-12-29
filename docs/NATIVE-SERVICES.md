@@ -150,18 +150,26 @@ tests belong to the executor implementation and are required before any catalog
 entry starts using this contract. No current application recipe is migrated by
 this change.
 
-## Senlun Agent
+## Senlun and Senlun Agent
 
-The Senlun Agent recipe uses one unprivileged application-owned service and an
-`agent-state` directory. Initial enrollment requires a one-time token; a reviewed
-first-install handover may instead supply private `existing_identity` JSON. The
-executor must validate that identity against the configured Service URL before
-any activation and must not overwrite an existing identity. Stop an independently
-installed collector before handover. Do not create another monitoring node.
+Both `senlun` (Service + embedded Web UI) and `senlun-agent` target unprivileged
+Vastora native v3 `.vast` packages (`bundle` layout, `DynamicUser`) for fresh
+installations (not an in-place migration from older container or `agent-state`
+recipes). `catalog/distribution.json` switches the `stable` channel to these
+native recipes in a follow-up PR only after `Stage verified native distribution`
+stages and verifies all four real `.vast` blobs.
 
-Existing v1 installations require the reviewed Senlun-specific identity-preserving
-upgrade path. The current installation receipt and source manifest are verified,
-the old writer stops, and a bounded recovery record is saved before retiring its
-owned runtime. The new service imports the same identity before starting. The old
-persistent state is retained for recovery; no monitoring database is moved.
-Publish this recipe only after the matching Vastora executor has been delivered.
+- **`senlun`** runs one automatic `server` service (`senlun-service serve`) with
+  a persistent `data` state directory (`SENLUN_DATABASE_PATH=<data>/senlun.db`)
+  and declares an HTTP `dashboard` service bound to loopback via
+  `SENLUN_LISTEN` (`service-address: dashboard`) and `http_port` so Vastora
+  Gateway Application Access can discover its local HTTP origin directly.
+- **`senlun-agent`** runs one automatic `agent` service (`senlun-agent`) with a
+  persistent `state` directory (`SENLUN_CREDENTIALS_PATH=<state>/agent-credentials.json`).
+  Because Vastora filters secret inputs from web install forms, an operator
+  provisions `/etc/vastora/credentials/senlun-agent/enrollment_token` as a
+  root-owned regular file with mode `0600` before first start. Vastora supplies
+  it through systemd `LoadCredential` under the name `enrollment-token` and
+  sets `SENLUN_ENROLLMENT_TOKEN_FILE` to the injected credential path.
+  Subsequent upgrades of this native recipe omit the enrollment token and
+  retain the saved `agent-credentials.json` identity.
